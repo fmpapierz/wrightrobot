@@ -3245,6 +3245,26 @@ const TBL = SMALL ? { x0: -22.25, x1: 22.25, z0: -27.125, z1: 27.125 } : MID || 
 // the plain workshop floor and legs (PLAIN) are swapped for the Chicago room and the mahogany table by the Artistic button (art.js);
 // FLR is the floor level, TBX how far the table top reaches past TBL, ROOMB the inside of the room's walls (null: no room)
 const PLAIN = new THREE.Group(); scene.add(PLAIN); let FLR = -5, TBX = 0, ROOMB = null, TBOX = null; const CORDS = []; const FRAME = { f: null };
+/* Where each thing stands is worked out once a frame for the whole scene: twenty-three thousand things, most of which never move. Three.js works every one of them out
+   again from scratch every frame (its own matrix, then its place in the world, and so all its children's). This does the same, but only for what has changed: a thing
+   whose position, turn and size are what they were last frame, under a parent that has not moved, keeps the place it had (the same numbers it would have got again).
+   A thing added or hung on another parent is always worked out afresh. FRAME.mwf counts the frames; _mwF on a thing is the frame its place in the world last changed
+   (perf.js asks it, so as not to compare the places of things that cannot have moved). */
+FRAME.mwf = 1;
+{ const O3 = THREE.Object3D.prototype;
+  /* its own matrix, made again only if its position, turn or size has changed (and then its place in the world is marked to be worked out again) */
+  const local = o => { const p = o.position, q = o.quaternion, s = o.scale; let c = o._trs;
+    if (c === undefined || c[0] !== p.x || c[1] !== p.y || c[2] !== p.z || c[3] !== q._x || c[4] !== q._y || c[5] !== q._z || c[6] !== q._w || c[7] !== s.x || c[8] !== s.y || c[9] !== s.z) {
+      if (c === undefined) c = o._trs = new Float64Array(10); c[0] = p.x; c[1] = p.y; c[2] = p.z; c[3] = q._x; c[4] = q._y; c[5] = q._z; c[6] = q._w; c[7] = s.x; c[8] = s.y; c[9] = s.z; o.updateMatrix(); o._mlF = FRAME.mwf; } };
+  /* (asked for one thing's place, e.g. by getWorldPosition: the same as Three.js, except that a parent whose matrix has not changed is not marked as changed) */
+  O3.updateWorldMatrix = function (updateParents, updateChildren) { const parent = this.parent; if (updateParents === true && parent !== null && parent.matrixWorldAutoUpdate === true) parent.updateWorldMatrix(true, false);
+    if (this.matrixAutoUpdate) local(this); if (this.parent === null) this.matrixWorld.copy(this.matrix); else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+    if (updateChildren === true) { const ch = this.children; for (let i = 0, l = ch.length; i < l; i++) { const c = ch[i]; if (c.matrixWorldAutoUpdate === true) c.updateWorldMatrix(false, true); } } };
+  O3.updateMatrixWorld = function (force) {
+    if (this.matrixAutoUpdate) local(this);
+    if (this._mwP !== this.parent) { this._mwP = this.parent; this.matrixWorldNeedsUpdate = true; }
+    if (this.matrixWorldNeedsUpdate || force) { if (this.parent === null) this.matrixWorld.copy(this.matrix); else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix); this.matrixWorldNeedsUpdate = false; this._mwF = FRAME.mwf; force = true; }
+    const ch = this.children; for (let i = 0, l = ch.length; i < l; i++) { const c = ch[i]; if (c.matrixWorldAutoUpdate === true || force === true) c.updateMatrixWorld(force); } }; }
 {
   const tw = TBL.x1 - TBL.x0, td = TBL.z1 - TBL.z0, cx = (TBL.x0 + TBL.x1) / 2, cz = (TBL.z0 + TBL.z1) / 2;
   TBOX = at(box(tw, .5, td, 0xe7dcc6), cx, -.25, cz); scene.add(TBOX);   /* (the plain table top: tile mode swaps it for one base board per tile) */
@@ -3971,10 +3991,10 @@ function physPrepare(dt) {   // once per tick: look up the ground under every wh
   if (!drv.calm) for (let j = 0; j < BODY.length; j++) { _r.copy(BODY[j]).applyQuaternion(drv.q); probeGround(GB[j], p.x + _r.x, p.y + _r.y - .1, p.z + _r.z, dt); }
   for (const d of DRAILS) { d.obj.updateWorldMatrix(true, false); let k = 0; for (const ln of d.lines) { _t1.copy(ln[0]).applyMatrix4(d.obj.matrixWorld); _t2.copy(ln[1]).applyMatrix4(d.obj.matrixWorld); (d.w[k++] ||= []).splice(0, 8, _t1.x, _t1.y, _t1.z, _t2.x, _t2.y, _t2.z, true, true); } }
   PN.length = 0; { const l = PILG.get(rkey(Math.floor(p.x / 2), Math.floor(p.z / 2))); if (l) for (const P of l) if (p.y + .7 > P.y0 && p.y - .45 < P.y1 && Math.hypot(P.x - p.x, P.z - p.z) < Math.hypot(P.hx, P.hz) + 1.2 && (!P.obj || shownChain(P.obj)) && !(P.city && SOLIDH && SOLIDH.on)) PN.push(P); }   /* (the town's own boxes give way to the real shapes once those are ready: solid.js) */
-  if (SOLIDH && SOLIDH.on) SOLIDH.prep(p);
+  if (SOLIDH && SOLIDH.on) { const _s = window.__prof ? performance.now() : 0; SOLIDH.prep(p); if (_s) PRF("t.solid", _s); }
   for (const b of BLOCKERS) { b.obj.updateWorldMatrix(true, false); b._inv = (b._inv || new THREE.Matrix4()).copy(b.obj.matrixWorld).invert(); b._yaw = yawOf(b.obj); }
   // axes: where each sample point is now, and how fast it is moving
-  AX.g.updateMatrixWorld(true); const xa = _t4.set(1, 0, 0).transformDirection(AX.g.matrixWorld).clone();
+  AX.g.updateMatrixWorld(); const xa =   /* (only what has moved since the last step is worked out again) */ _t4.set(1, 0, 0).transformDirection(AX.g.matrixWorld).clone();
   AX.blades.forEach((bl, i) => { const B = BW[i], piv = bl.obj.getWorldPosition(_t1), om = bl.om(); B.near = piv.distanceTo(p) < 5.5; if (!B.near) return;
     BLADE.forEach((lp, k) => { const P = B.P[k].copy(lp).applyMatrix4(bl.obj.matrixWorld); B.V[k].subVectors(P, piv); B.V[k].crossVectors(_t2.copy(xa).multiplyScalar(om), B.V[k]); }); });
   _t1.copy(p); AX.g.worldToLocal(_t1); const inAx = _t1.x > 0 && _t1.x < AX.len && Math.abs(_t1.z) < 2.2 && Math.abs(p.y - DECK) < 2; drv.inAx = inAx;
@@ -4027,7 +4047,7 @@ function physStep(h, inp, tau) {   // one small time step (tau = time since the 
     for (let j = 0; j < 8; j++) { _r.copy(BOXC[j]).applyQuaternion(q); const y = p.y + _r.y; if (y < P.y0 || y > P.y1) continue; const ex = p.x + _r.x - P.x, ez = p.z + _r.z - P.z, lx = ex * P.c - ez * P.s, lz = ex * P.s + ez * P.c, px = P.hx - Math.abs(lx), pz = P.hz - Math.abs(lz); if (px < 0 || pz < 0) continue;
       if (P.round) { const qq = Math.hypot(lx / P.hx, lz / P.hz); if (qq >= 1) continue; let ux = lx / (P.hx * P.hx), uz = lz / (P.hz * P.hz); const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; _n.set(ux * P.c + uz * P.s, 0, -ux * P.s + uz * P.c); contact(_r, _n, Math.min((1 - qq) * Math.min(P.hx, P.hz), .2), null, .3, .4, h); continue; }
       if (px < pz) _n.set(P.c * Math.sign(lx), 0, -P.s * Math.sign(lx)); else _n.set(P.s * Math.sign(lz), 0, P.c * Math.sign(lz)); contact(_r, _n, Math.min(px, pz, .2), null, .3, .4, h); } }
-  if (SOLIDH && SOLIDH.on) SOLIDH.step(h);
+  if (SOLIDH && SOLIDH.on) { const _s = window.__prof ? performance.now() : 0; SOLIDH.step(h); if (_s) PRF("t.solid", _s); }
   // the roundabout island, a raised wall, a closed boom
   if (Math.abs(p.y - DECK - .4) < 2.2) for (const b of BLOCKERS) { if (!b._inv) continue; for (const lp of BLKP) { _r.copy(lp).applyQuaternion(q); _t4.set(p.x + _r.x, 0, p.z + _r.z).applyMatrix4(b._inv); if (!b.hit(_t4.x, _t4.z)) continue;
     const e = b.norm ? b.norm(_t4.x, _t4.z) : blockNormal(b, _t4.x, _t4.z); if (!e) continue; const c = Math.cos(b._yaw), s = Math.sin(b._yaw); _n.set(e[0] * c + e[1] * s, 0, -e[0] * s + e[1] * c); contact(_r, _n, e[2], null, .2, .35, h); } }
@@ -4508,33 +4528,37 @@ const clock = new THREE.Clock();
 const ALL = [FIN, ...stations.filter(s => s !== FIN)];
 stations.forEach(s => s.update(0, .016, .016));
 function tick(dt) {
-  simT += dt; for (const s of stations) { const r = s.rate; s.t += dt * r; s.update(s.t, dt * Math.abs(r), dt * r); }
-  if (drv.on) driveTick(dt); else if (place) placeTick(dt);   // (place: the car is being eased back onto the course after you let go of Drive)
+  let _q = window.__prof ? performance.now() : 0; simT += dt; for (const s of stations) { const r = s.rate; s.t += dt * r; s.update(s.t, dt * Math.abs(r), dt * r); } if (_q) _q = PRF("t.stations", _q);
+  if (drv.on) driveTick(dt); else if (place) placeTick(dt); if (_q) _q = PRF("t.drive", _q);   // (place: the car is being eased back onto the course after you let go of Drive)
   for (const c of CARS) { if (c === car && (drv.on || place)) continue; cur = c; let guard = 0, d2 = dt * (course[c.pi].g ? 1 : c.rate || 1);   // (c.rate: a car just handed over from a fast drive runs the open road faster for a moment, so its speed can be eased down instead of cut)
     while (course[c.pi].step(c.mesh, d2) && guard++ < 3) { const ni = (c.pi + 1) % course.length, np = course[ni];
       if (np.g ? (np.occ && np.occ !== c) : CARS.some(o => o !== c && !o.out && o.pi === ni && o.d < GAPC)) break;   // the next piece is taken: wait here
       if (course[c.pi].occ === c) course[c.pi].occ = null; c.pi = ni; if (np.g) np.occ = c; np.enter(); d2 = 0; } }
   cur = car;
 }
+/* (measuring: window.__prof = {} switches on a tally of where each frame's time goes; off, it costs nothing) */
+const PRF = (k, t0) => { const P = window.__prof; if (P) { const t = performance.now(); P[k] = (P[k] || 0) + t - t0; return t; } return 0; };
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), .05);
+  const dt = Math.min(clock.getDelta(), .05); let _p = window.__prof ? performance.now() : 0; if (_p) window.__prof.frames = (window.__prof.frames || 0) + 1;
   if (toastT > 0 && (toastT -= dt) <= 0) toast.style.display = "none"; hoverTick(); dimHover(); if (!drv.on) boostFX.update(dt);
-  if (playing || drv.on) { const steps = Math.ceil(speed * dt / .02); for (let i = 0; i < steps; i++) tick(speed * dt / steps); }
+  if (_p) _p = PRF("hover", _p);
+  if (playing || drv.on) { const steps = Math.ceil(speed * dt / .02); for (let i = 0; i < steps; i++) tick(speed * dt / steps); } if (_p) _p = PRF("tick", _p);
   if ((playing || drv.on) && CITY.tick) CITY.tick(speed * dt);   // the aircraft at the airfield
-  if (FRAME.p) FRAME.p(dt);
+  if (FRAME.p) FRAME.p(dt); if (_p) _p = PRF("city+p", _p);
   if (tour.on) tourTick(dt);
   else if (follow && drv.chase && (drv.on || CAM.auto)) chaseCam(dt);
   else if (follow) { car.mesh.getWorldPosition(ctgt); cpos.subVectors(ctgt, lastCar); camera.position.add(cpos); controls.target.add(cpos); lastCar.copy(ctgt); }   // shift by exactly what the car moved: no snapping back
   else if (focusT) { controls.target.lerp(focusT, .07); camera.position.lerp(focusC, .07); if (camera.position.distanceTo(focusC) < .05) focusT = focusC = null; }
   controls.update(); if (pivot.visible) { pivot.position.copy(controls.target); pivot.scale.setScalar(camera.position.distanceTo(controls.target) * .035); }
-  if (FRAME.c) FRAME.c(dt); if (FRAME.f) FRAME.f(dt); if (FRAME.g) FRAME.g(dt); if (FRAME.e) FRAME.e(dt); if (FRAME.d) FRAME.d(dt); markersFace(); if (FRAME.pl) FRAME.pl(dt); if (FRAME.fx) FRAME.fx(dt); if (FRAME.nt) FRAME.nt(dt); if (FRAME.lp) FRAME.lp();
+  if (_p) _p = PRF("cam", _p);
+  if (FRAME.c) FRAME.c(dt); if (_p) _p = PRF("F.c", _p); if (FRAME.f) FRAME.f(dt); if (_p) _p = PRF("F.f", _p); if (FRAME.g) FRAME.g(dt); if (_p) _p = PRF("F.g", _p); if (FRAME.e) FRAME.e(dt); if (_p) _p = PRF("F.e", _p); if (FRAME.d) FRAME.d(dt); if (_p) _p = PRF("F.d", _p); markersFace(); if (FRAME.pl) FRAME.pl(dt); if (_p) _p = PRF("F.pl", _p); if (FRAME.fx) FRAME.fx(dt); if (_p) _p = PRF("F.fx", _p); if (FRAME.nt) FRAME.nt(dt); if (FRAME.lp) FRAME.lp(); if (_p) _p = PRF("F.nt+lp", _p);
   // keep the depth buffer tight to the view distance, so thin layers do not flicker when zoomed far out
   const cd = camera.position.distanceTo(controls.target), nn = clamp(cd * .02, .05, 5); if (Math.abs(nn - camera.near) > nn * .05) { camera.near = nn; camera.updateProjectionMatrix(); }
   /* where everything stands is worked out once a frame, here, and not again by each thing that draws the scene (tile mode draws it thirty times over) */
-  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
+  FRAME.mwf++; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; if (_p) _p = PRF("matrices", _p);
   if (FRAME.xp) FRAME.xp();   /* (mech.js: the exploded view shifts where parts are drawn, for this frame only) */
-  if (FRAME.q) FRAME.q();   /* (perf.js: baking what stands still, picture quality) */
-  if (FRAME.rn) { try { FRAME.rn(); } catch (err) { /* (one bad frame of the tile or mechanism picture must not stop the whole page) */ if (!FRAME.rnErr) { FRAME.rnErr = 1; console.error(err); } renderer.render(scene, camera); } } else renderer.render(scene, camera); if (FRAME.post) FRAME.post(); if (FRAME.rl) FRAME.rl(); if (labelR.domElement.style.display !== "none") labelsDraw(scene, camera);   /* (FRAME.rn: tile mode draws the picture its own way; hidden labels are not laid out) */
+  if (FRAME.q) FRAME.q();   /* (perf.js: baking what stands still, picture quality) */ if (_p) _p = PRF("bake", _p);
+  if (FRAME.rn) { try { FRAME.rn(); } catch (err) { /* (one bad frame of the tile or mechanism picture must not stop the whole page) */ if (!FRAME.rnErr) { FRAME.rnErr = 1; console.error(err); } renderer.render(scene, camera); } } else renderer.render(scene, camera); if (FRAME.post) FRAME.post(); if (FRAME.rl) FRAME.rl(); if (labelR.domElement.style.display !== "none") labelsDraw(scene, camera);   /* (FRAME.rn: tile mode draws the picture its own way; hidden labels are not laid out) */ if (_p) { _p = PRF("render+labels", _p); const I = renderer.info.render; window.__prof.calls = (window.__prof.calls || 0) + I.calls; window.__prof.tris = (window.__prof.tris || 0) + I.triangles; }
   scene.matrixWorldAutoUpdate = true;
 });
 document.getElementById("loading").remove();
@@ -8528,7 +8552,7 @@ const MECH = (() => {
       for (const p of P) { if (!p.fast || p.hk) continue; const host = hostOf(p.c); if (!host) continue; p.b.getSize(sz); const t = p.o.userData.info.title || "", flat = FLAT.test(t) && !/screw|bolt/i.test(t), dm = [sz.x, sz.y, sz.z]; let ax = 0; for (let k = 1; k < 3; k++) if (flat ? dm[k] < dm[ax] : dm[k] > dm[ax]) ax = k; p.w = host.w.clone(); p.w[K3[ax]] += (p.c[K3[ax]] >= host.c[K3[ax]] ? 1 : -1) * (flat ? .2 : .22 + dm[ax] * .8); } }
     for (const p of P) p.w.applyQuaternion(q4);
     const ext = Math.max(sz.x, sz.z) * .3 + 1.5; xpl = { it, P, PX: null }; xpl.P = it.P.map(pl => { const c = pl.clone(); c.constant += ext; return c; }); xpl.parts = P; };
-  FRAME.xp = () => { if (!S.on || S.xp <= 0 || !xpl || S.list[S.sel] !== xpl.it) return; const e = ease(S.xp); for (const p of xpl.parts) { const x = p.w.x * e, y = p.w.y * e, z = p.w.z * e; if (!x && !y && !z) continue; p.o.traverse(o => { const a = o.matrixWorld.elements; a[12] += x; a[13] += y; a[14] += z; }); } };
+  FRAME.xp = () => { if (!S.on || S.xp <= 0 || !xpl || S.list[S.sel] !== xpl.it) return; const e = ease(S.xp); for (const p of xpl.parts) { const x = p.w.x * e, y = p.w.y * e, z = p.w.z * e; if (!x && !y && !z) continue; p.o.traverse(o => { const a = o.matrixWorld.elements; a[12] += x; a[13] += y; a[14] += z; o.matrixWorldNeedsUpdate = true; o._mwF = FRAME.mwf; }); } };   /* (worked out afresh next frame: the shift is for this frame only) */
   const inside = (it, p, m = 0) => { _q.copy(p).applyMatrix4(it.inv); return _q.x >= it.x0 - m && _q.x <= it.x1 + m && _q.z >= it.z0 - m && _q.z <= it.z1 + m; };
 
   // ---- who is drawn with what: a mechanism's own parts with it; a wire with every mechanism it runs through as well as with the rest; everything else with the rest ----
@@ -8693,7 +8717,7 @@ const MECH = (() => {
       for (const su of [0, 1]) for (const sw of [0, 1]) { const a = b.min.clone(); a.setComponent(u, su ? b.max.getComponent(u) : b.min.getComponent(u)); a.setComponent(w, sw ? b.max.getComponent(w) : b.min.getComponent(w)); const q = a.clone(); q.setComponent(k, b.max.getComponent(k)); add(pxLine([a, q], col[z.role[k]], 1.4)); } }
     for (let k = 0; k < 3; k++) { const a = b.min.clone(); if (k > 0) a.x = b.max.x; if (k > 1) a.y = b.max.y; /* (the three measured edges start in three different corners, so their labels stand apart) */ const q = a.clone(); q.setComponent(k, b.max.getComponent(k)); if (q.distanceTo(a) < 1e-6) continue; add(pxLine([a, q], col[z.role[k]], 3.2));
       const el = document.createElement("div"); el.className = "mkDimL " + cls[z.role[k]]; el.textContent = z.role[k] + " " + UNITS.fmt(fmtMM(z.d[k])); const o = new CSS2DObject(el); o.position.copy(a).add(q).multiplyScalar(.5); o.updateMatrix(); dimG.add(o); } };
-  const placeDims = () => { if (!dimG) return; const r = dimG.userData.root; dimG.matrix.copy(r.matrixWorld); dimG.matrixWorld.copy(r.matrixWorld); for (const c of dimG.children) c.matrixWorld.multiplyMatrices(dimG.matrixWorld, c.matrix); };
+  const placeDims = () => { if (!dimG) return; const r = dimG.userData.root; dimG.matrix.copy(r.matrixWorld); dimG.matrixWorld.copy(r.matrixWorld); dimG._mwF = FRAME.mwf; for (const c of dimG.children) { c.matrixWorld.multiplyMatrices(dimG.matrixWorld, c.matrix); c._mwF = FRAME.mwf; } };
   const unisolate = () => { if (!S.iso) return; for (const o of S.iso.hid) o.visible = true; if (S.iso.cp) fly([S.iso.cp, S.iso.ct], .6); S.iso = null; };
   const isolate = root => { if (S.iso && S.iso.root === root) return; const back = S.iso ? [S.iso.cp, S.iso.ct] : [camera.position.clone(), controls.target.clone()]; if (S.iso) { for (const o of S.iso.hid) o.visible = true; S.iso = null; }
     const keep = new Set(); root.traverse(o => keep.add(o)); if (dimG) dimG.traverse(o => keep.add(o)); const hid = []; scene.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite || o.isCSS2DObject) && o.visible && !keep.has(o)) { o.visible = false; hid.push(o); } });
@@ -8863,6 +8887,8 @@ const PERF = (() => {
   const S = { on: true, mode: "auto", level: 3, stats: { builds: 0, drops: 0 } }, $ = id => document.getElementById(id);
   // ---- 1. baking what stands still ----
   const HID = 1 << 20, BASE_OBC = THREE.Material.prototype.onBeforeCompile, BASE_OBR = THREE.Object3D.prototype.onBeforeRender, BASE_OAR = THREE.Object3D.prototype.onAfterRender;
+  /* size classes (radius, in metres of the model's scale): from 0.25 up a thing is "big" and always drawn; below it "small", below 0.08 "tiny" */
+  const SZ = [.08, .25]; let lodN = 0;
   const REC = [], seen = new WeakSet(), CH = new Map(), PG = new THREE.Group(); PG.name = "baked"; PG.userData.tilePlate = PG.userData.mkPlate = PG.userData.noPillar = true; scene.add(PG);
   const fakeSphere = new THREE.Sphere(new THREE.Vector3(0, 1e4, 0), 1), fakeBox = new THREE.Box3(new THREE.Vector3(0, 1e4, 0), new THREE.Vector3(0, 1e4, 0)), _v = new THREE.Vector3(), _n3 = new THREE.Matrix3(), _bb = new THREE.Box3();
   const PMAT = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide].map(side => new THREE.MeshBasicMaterial({ side, colorWrite: false, depthWrite: false, depthTest: false }));
@@ -8878,7 +8904,9 @@ const PERF = (() => {
   const fitV = o => { if (!plain(o) || o.onBeforeRender !== BASE_OBR || o.onAfterRender !== BASE_OAR || o.userData.noBatch || o.userData.decal) return false; const g = o.geometry, nm = g.attributes.normal; if (!nm || nm.isInterleavedBufferAttribute) return false; const ms = mats(o); if (Array.isArray(o.material) && !g.groups.length) return false;
     for (const m of ms) { if (!matV(m)) return false; if (m.vertexColors && !(g.attributes.color && g.attributes.color.itemSize === 3)) return false; } return true; };
   const trOf = o => { const m = o.material; if (Array.isArray(m)) { for (const q of m) if (q && q.transparent) return true; return false; } return !!(m && m.transparent); };
-  const chunkOf = o => { for (let q = o; q; q = q.parent) if (stOwner.has(q)) return "s:" + stOwner.get(q); const e = o.matrixWorld.elements; return "c:" + Math.floor(e[12] / 44) + ":" + Math.floor(e[14] / 44); };
+  /* parts of the scene: squares of 16 (inside a mechanism as well, keyed by it). Small enough that what lies outside the picture is not drawn: a part is drawn whole or
+     not at all, and with squares of 44 most of what was drawn was out of sight (a million and a half triangles where a third of a million could be seen) */
+  const CHS = 16, chunkOf = o => { const e = o.matrixWorld.elements, c = Math.floor(e[12] / CHS) + ":" + Math.floor(e[14] / CHS); for (let q = o; q; q = q.parent) if (stOwner.has(q)) return "s:" + stOwner.get(q) + ":" + c; return "c:" + c; };
   const live = o => { for (let q = o; q; q = q.parent) { if (!q.visible) return false; if (q === scene) return true; } return false; };
   const scan = () => { const cars = new Set(CARS.map(c => c.mesh)); const walk = o => { if (cars.has(o) || o === PG || o.userData.tilePlate) return; if (o.isMesh && !seen.has(o) && o.layers.mask === 1 && plain(o)) { seen.add(o); const k = chunkOf(o); let ch = CH.get(k); if (!ch) CH.set(k, ch = { k, recs: [], prox: [], dirty: false, t: 0 });
         const r = { o, ch, snap: new Float32Array(16), geo: o.geometry, ver: o.geometry.attributes.position.version + (o.geometry.attributes.color ? o.geometry.attributes.color.version * 4096 : 0), mat: o.material, tr: trOf(o), lv: live(o), cast: o.castShadow, sm: false, vm: false, dyn: false, moves: 0, ok: 0, home: 1 }; r.snap.set(o.matrixWorld.elements); ch.recs.push(r); REC.push(r); } for (const c of o.children) walk(c); }; walk(scene); };
@@ -8889,7 +8917,7 @@ const PERF = (() => {
     /* who goes in: what has stood still, is to be seen, and can be baked. A thing that casts must be able to have its shadow baked, or it is left alone altogether. */
     const mem = []; let nv = 0, needUV = false, needCol = false;
     for (const r of ch.recs) { const o = r.o, was = r.sm || r.vm; if (r.sm) { r.sm = false; o.castShadow = true; } if (r.vm) { r.vm = false; o.layers.mask = r.home; } r.cast = o.castShadow; if (r.dyn || r.ok < 2 || !r.lv || o.layers.mask !== r.home || !plain(o)) continue; const cs = o.castShadow, okS = !cs || fitS(o); if (!okS) continue; const v = S.batch && fitV(o); if (!cs && !v) continue;
-      r._v = v; r._s = cs; r._o = nv; nv += o.geometry.attributes.position.count; mem.push(r); if (v) for (const m of mats(o)) { if (m.map || m.normalMap || m.emissiveMap || m.roughnessMap || m.metalnessMap || m.bumpMap || m.aoMap || m.specularMap || m.lightMap) needUV = true; if (m.vertexColors) needCol = true; } }
+      r._v = v; r._s = cs; r._o = nv; nv += o.geometry.attributes.position.count; mem.push(r); { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const e = o.matrixWorld.elements, sc = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])); r._r = g.boundingSphere.radius * sc; r._c = r._r < SZ[0] ? 2 : r._r < SZ[1] ? 1 : 0; } if (v) for (const m of mats(o)) { if (m.map || m.normalMap || m.emissiveMap || m.roughnessMap || m.metalnessMap || m.bumpMap || m.aoMap || m.specularMap || m.lightMap) needUV = true; if (m.vertexColors) needCol = true; } }
     if (!mem.length) return; const anyV = mem.some(r => r._v);
     /* one pool of corners for the whole part: positions (and, for what is drawn, normals, texture coordinates, colours), in world space */
     const pos = new Float32Array(nv * 3), nor = anyV ? new Int16Array(nv * 3) : null, uv = anyV && needUV ? new Float32Array(nv * 2) : null, col = anyV && needCol ? new Float32Array(nv * 3).fill(1) : null;
@@ -8904,14 +8932,15 @@ const PERF = (() => {
       for (let i = s0; i + 2 < s1; i += 3) { const a = ia ? ia[i] : i, b = ia ? ia[i + 1] : i + 1, c = ia ? ia[i + 2] : i + 2; out.push(a + vo, (flip ? c : b) + vo, (flip ? b : c) + vo); } };
     const idxOf = L => { const A = big ? new Uint32Array(L.length) : new Uint16Array(L.length); A.set(L); return new THREE.BufferAttribute(A, 1); };
     // shadows: one mesh per facing, never drawn in the picture
-    const SB = [[], [], []]; for (const r of mem) if (r._s) { const s = sideOf(r.o); if (s < 0) { r._s = false; continue; } tris(r, 0, Infinity, SB[s]); }
-    for (let s = 0; s < 3; s++) if (SB[s].length) { const ge = new THREE.BufferGeometry(); ge.setAttribute("position", aP); ge.setIndex(idxOf(SB[s])); ge.boundingSphere = fakeSphere; ge.boundingBox = fakeBox; const p = mkProxy(ge, PMAT[s]); p.castShadow = true; p.userData.shadowOnly = true; PG.add(p); ch.prox.push(p); }
+    /* (and by size: the shadows of the small and the tiny things are meshes of their own, left out while those things are too small to see, lod() below) */
+    const SB = [...Array(9)].map(() => ({ L: [], box: new THREE.Box3(), rm: 0 })); for (const r of mem) if (r._s) { const s = sideOf(r.o); if (s < 0) { r._s = false; continue; } const B = SB[s * 3 + r._c]; tris(r, 0, Infinity, B.L); { const g = r.o.geometry; if (!g.boundingBox) g.computeBoundingBox(); B.box.union(_bb.copy(g.boundingBox).applyMatrix4(r.o.matrixWorld)); B.rm = Math.max(B.rm, r._r); } }
+    for (let k = 0; k < 9; k++) { const B = SB[k]; if (!B.L.length) continue; const ge = new THREE.BufferGeometry(); ge.setAttribute("position", aP); ge.setIndex(idxOf(B.L)); ge.boundingSphere = fakeSphere; ge.boundingBox = fakeBox; const p = mkProxy(ge, PMAT[(k / 3) | 0]); p.castShadow = true; p.userData.shadowOnly = true; p.userData.lod = { box: B.box, rm: B.rm, sh: true, c: k % 3 }; lodN++; PG.add(p); ch.prox.push(p); }
     // the picture: one mesh per material (and per whether it takes shadows, and its place in the drawing order)
     if (anyV) { const VB = new Map(); for (const r of mem) if (r._v) { const o = r.o, g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); _bb.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
-          const put = (m, st, cn) => { const k = m.uuid + (o.receiveShadow ? "r" : "n") + o.renderOrder + (r.home === 1 ? "" : "h" + r.home); let b = VB.get(k); if (!b) VB.set(k, b = { m, rs: o.receiveShadow, ro: o.renderOrder, home: r.home, L: [], box: new THREE.Box3() }); b.box.union(_bb); tris(r, st, cn, b.L); };
+          const put = (m, st, cn) => { const k = m.uuid + (o.receiveShadow ? "r" : "n") + o.renderOrder + (r.home === 1 ? "" : "h" + r.home) + "c" + r._c; let b = VB.get(k); if (!b) VB.set(k, b = { m, rs: o.receiveShadow, ro: o.renderOrder, home: r.home, L: [], box: new THREE.Box3(), c: r._c, rm: 0 }); b.box.union(_bb); b.rm = Math.max(b.rm, r._r); tris(r, st, cn, b.L); };
           if (Array.isArray(o.material)) { for (const gr of g.groups) { const m = o.material[gr.materialIndex]; if (m) put(m, gr.start, gr.count); } } else put(o.material, 0, Infinity); }
       for (const b of VB.values()) { if (!b.L.length) continue; const ge = new THREE.BufferGeometry(); ge.setAttribute("position", aP); ge.setAttribute("normal", aN); if (aU) ge.setAttribute("uv", aU); if (aC && b.m.vertexColors) ge.setAttribute("color", aC); ge.setIndex(idxOf(b.L)); ge.boundingBox = b.box; ge.boundingSphere = b.box.getBoundingSphere(new THREE.Sphere());
-        const p = mkProxy(ge, b.m); p.receiveShadow = b.rs; p.renderOrder = b.ro; p.layers.mask = b.home; /* (drawn on the layer its things are drawn on) */ PG.add(p); ch.prox.push(p); } }
+        const p = mkProxy(ge, b.m); p.receiveShadow = b.rs; p.renderOrder = b.ro; p.layers.mask = b.home; /* (drawn on the layer its things are drawn on) */ if (b.c) { p.userData.lod = { box: b.box, rm: b.rm, sh: false, c: b.c }; lodN++; } PG.add(p); ch.prox.push(p); } }
     for (const r of mem) { const o = r.o; if (r._s) { r.sm = true; o.castShadow = false; } if (r._v) { r.vm = true; o.layers.mask = HID; } r.snap.set(o.matrixWorld.elements); r.geo = o.geometry; r.ver = o.geometry.attributes.position.version + (o.geometry.attributes.color ? o.geometry.attributes.color.version * 4096 : 0); r.mat = o.material; r.tr = trOf(o); }
     S.stats.builds++; };
   /* The moving parts of the mechanisms. A wheel, a platform, a swinging arm is a group of many pieces that never move against each other: those are baked in the
@@ -8949,17 +8978,40 @@ const PERF = (() => {
   const standIn = m => { let d = DM.get(m); if (!d) { d = Object.create(m); Object.defineProperty(d, "_listeners", { value: undefined, writable: true, configurable: true }); DM.set(m, d); } return d; };
   const iKey = (o, home) => sigOf(o.geometry) + "|" + mats(o).map(m => m.uuid).join("+") + "|" + (o.castShadow ? "c" : "x") + (o.receiveShadow ? "r" : "n") + o.renderOrder + (home === 1 ? "" : "h" + home);
   const iFit = (r, now) => { const o = r.o; if (!r.dyn || r.im || r.vm || r.sm || r.il > 3 || now - (r.it || 0) < 2500 || o.layers.mask !== r.home || !o.visible || !fitV(o) || (o.castShadow && !fitS(o)) || o.geometry.attributes.position.count > 20000) return false; if (r.loc ? (r.ch.dirty || o.parent !== r.ch.par) : !r.lv) return false; return live(o) && o.matrixWorld.determinant() > 0; };
-  const iLeave = r => { const G = r.im, o = r.o; if (!G) return; G.mesh.instanceMatrix.array.fill(0, r.ii * 16, r.ii * 16 + 16); G.dirty = true; G.recs[r.ii] = null; G.n--; r.im = null; r.il = (r.il || 0) + 1; /* (a piece that keeps leaving, because its material keeps being changed, is left alone after the fourth time) */ if (o.layers.mask === HID) o.layers.mask = r.home; if (r.ics) { r.ics = false; o.castShadow = true; } r.cast = o.castShadow; r.ok = 0; r.lok = 0; r.it = performance.now(); if (!r.loc) r.snap.set(o.matrixWorld.elements); };
+  const iLeave = r => { const G = r.im, o = r.o; if (!G) return; G.slot.fill(0, r.ii * 16, r.ii * 16 + 16); G.dirty = true; G.recs[r.ii] = null; G.n--; r.im = null; r.il = (r.il || 0) + 1; /* (a piece that keeps leaving, because its material keeps being changed, is left alone after the fourth time) */ if (o.layers.mask === HID) o.layers.mask = r.home; if (r.ics) { r.ics = false; o.castShadow = true; } r.cast = o.castShadow; r.ok = 0; r.lok = 0; r.it = performance.now(); if (!r.loc) r.snap.set(o.matrixWorld.elements); };
   const iDrop = G => { for (const r of G.recs) if (r) iLeave(r); PG.remove(G.mesh); G.mesh.dispose(); IG.delete(G.key); };
   const iMake = (key, recs) => { const o0 = recs[0].o, M = Array.isArray(o0.material) ? o0.material.map(standIn) : standIn(o0.material), mesh = new THREE.InstancedMesh(o0.geometry, M, recs.length); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; mesh.raycast = () => { }; mesh.castShadow = o0.castShadow; mesh.receiveShadow = o0.receiveShadow; mesh.renderOrder = o0.renderOrder; mesh.layers.mask = recs[0].home;
-    mesh.userData.tilePlate = mesh.userData.mkPlate = mesh.userData.noPillar = mesh.userData.noCut = mesh.userData.noBatch = true; mesh.name = "baked"; const G = { key, mesh, recs, n: recs.length, dirty: true }, A = mesh.instanceMatrix.array;
-    recs.forEach((r, i) => { const o = r.o; r.im = G; r.ii = i; r.ilv = true; r.snap.set(o.matrixWorld.elements); A.set(o.matrixWorld.elements, i * 16); r.geo = o.geometry; r.ver = o.geometry.attributes.position.version + (o.geometry.attributes.color ? o.geometry.attributes.color.version * 4096 : 0); r.mat = o.material; r.tr = false; r.ics = o.castShadow; if (r.ics) o.castShadow = false; o.layers.mask = HID; }); PG.add(mesh); IG.set(key, G); S.stats.inst = (S.stats.inst || 0) + 1; return G; };
+    mesh.userData.tilePlate = mesh.userData.mkPlate = mesh.userData.noPillar = mesh.userData.noCut = mesh.userData.noBatch = true; mesh.name = "baked"; const G = { key, mesh, recs, n: recs.length, dirty: true, slot: new Float32Array(recs.length * 16) }, A = G.slot;   /* (slot: every piece's place, in its own slot; the mesh is given only the ones to be drawn, packed together: see pack()) */
+    const gb = o0.geometry.boundingSphere || (o0.geometry.computeBoundingSphere(), o0.geometry.boundingSphere); recs.forEach((r, i) => { const o = r.o, e0 = o.matrixWorld.elements; r.im = G; r.ii = i; r.ilv = true; r.lh = false; r.ir = gb.radius * Math.sqrt(Math.max(e0[0] * e0[0] + e0[1] * e0[1] + e0[2] * e0[2], e0[4] * e0[4] + e0[5] * e0[5] + e0[6] * e0[6], e0[8] * e0[8] + e0[9] * e0[9] + e0[10] * e0[10])); r.snap.set(o.matrixWorld.elements); A.set(o.matrixWorld.elements, i * 16); r.geo = o.geometry; r.ver = o.geometry.attributes.position.version + (o.geometry.attributes.color ? o.geometry.attributes.color.version * 4096 : 0); r.mat = o.material; r.tr = false; r.ics = o.castShadow; if (r.ics) o.castShadow = false; o.layers.mask = HID; }); PG.add(mesh); IG.set(key, G); S.stats.inst = (S.stats.inst || 0) + 1; return G; };
   /* once a second: the moving pieces that are still drawn one by one are sorted by kind; a kind with two or more of them is given its instanced mesh (one that has it already is made again with the new ones) */
   const instPass = now => { const by = new Map(); for (let k = 0, N = REC.length; k < N; k++) { const r = REC[k]; if (!iFit(r, now)) continue; const key = iKey(r.o, r.home); let L = by.get(key); if (!L) by.set(key, L = []); L.push(r); }
     for (const [key, L] of by) { const G = IG.get(key); if (!G && L.length < 2) continue; let all = L; if (G) { all = G.recs.filter(Boolean); for (const r of all) { r.im = null; r.o.layers.mask = r.home; if (r.ics) { r.ics = false; r.o.castShadow = true; } } PG.remove(G.mesh); G.mesh.dispose(); IG.delete(key); all = all.concat(L); } iMake(key, all); }
     for (const G of [...IG.values()]) if (G.n < 1) iDrop(G); };
   let lastScan = 0, lastBuild = 0, held = 0, was = true;
-  const restore = now => { for (const ch of CH.values()) drop(ch, now); for (const G of [...IG.values()]) iDrop(G); };
+  const restore = now => { for (const ch of CH.values()) drop(ch, now); for (const G of [...IG.values()]) iDrop(G); siDropAll(); };
+  /* Things that are already drawn as many copies of one shape (the table's twenty legs and their blocks, rings and feet; trees; lamps): the graphics card is given all
+     the copies whenever one of them can be seen. Each such thing gets a stand-in that is given only the copies that can be seen (or whose shadow can), and are big enough
+     to see, packed together (lod()). The thing itself is left exactly as it is (its copies, collisions, picking, editing), only no longer drawn by the camera.
+     Anything about it that changes (where it is, its copies, shown or hidden, its material) is seen at once: the stand-in is made again, or given up. */
+  const SI = new Map(), _m4 = new THREE.Matrix4(), _m4b = new THREE.Matrix4(), _m4c = new THREE.Matrix4();
+  const siFit = o => { if (!o.isInstancedMesh || o.name === "baked" || o.layers.mask !== 1 || o.count < 4 || o.isSkinnedMesh || o.morphTargetInfluences || !o.geometry || !o.geometry.attributes.position || Array.isArray(o.material) || !o.material || o.material.transparent || o.material.visible === false || o.onBeforeRender !== BASE_OBR || o.onAfterRender !== BASE_OAR) return false;
+    const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; return n * o.count >= 6000 && Math.abs(o.matrixWorld.determinant()) > 1e-9 && live(o); };
+  /* (a mirrored thing, like the room's reflection under the floor: the stand-in itself is mirrored top to bottom, so the faces still turn the right way, and each copy is given its place through that mirror) */
+  const FLIP = new THREE.Matrix4().makeScale(1, -1, 1);
+  const siFill = s => { const o = s.o, n = o.count, g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const bs = g.boundingSphere; s.n = n; s.flip = o.matrixWorld.determinant() < 0; s.slot = new Float32Array(n * 16); s.cen = new Float32Array(n * 3); s.rad = new Float32Array(n); s.vis = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { o.getMatrixAt(i, _m4b); _m4.multiplyMatrices(o.matrixWorld, _m4b); if (s.flip) _m4c.multiplyMatrices(FLIP, _m4).toArray(s.slot, i * 16); else _m4.toArray(s.slot, i * 16); const e = _m4.elements; _v.copy(bs.center).applyMatrix4(_m4); s.cen[i * 3] = _v.x; s.cen[i * 3 + 1] = _v.y; s.cen[i * 3 + 2] = _v.z;
+      s.rad[i] = bs.radius * Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])); }
+    s.ver = o.instanceMatrix.version; s.cver = o.instanceColor ? o.instanceColor.version : -1; s.mw = o._mwF | 0; s.mat = o.material; s.cnt = o.count; s.vis.fill(2); s.dirty = true; };
+  const siMake = o => { const P = new THREE.InstancedMesh(o.geometry, o.material, o.count); P.instanceMatrix.setUsage(THREE.DynamicDrawUsage); P.matrixAutoUpdate = false; P.frustumCulled = false; P.raycast = () => { }; P.castShadow = o.castShadow; P.receiveShadow = o.receiveShadow; P.renderOrder = o.renderOrder; P.name = "baked";
+    P.userData.tilePlate = P.userData.mkPlate = P.userData.noPillar = P.userData.noCut = P.userData.noBatch = true; if (o.instanceColor) P.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(o.count * 3), 3);
+    const s = { o, P }; siFill(s); if (s.flip) { P.matrix.copy(FLIP); } PG.add(P); P.updateMatrixWorld(true); o.layers.mask = HID; SI.set(o, s); S.stats.si = (S.stats.si || 0) + 1; return s; };
+  const siDrop = s => { PG.remove(s.P); s.P.dispose(); if (s.o.layers.mask === HID) s.o.layers.mask = 1; SI.delete(s.o); };
+  const siDropAll = () => { for (const s of [...SI.values()]) siDrop(s); };
+  const siScan = () => { scene.traverse(o => { if (o.isInstancedMesh && !SI.has(o) && !o.userData.siNo && siFit(o)) siMake(o); }); };
+  /* every frame: has the thing changed? */
+  const siCheck = () => { for (const s of [...SI.values()]) { const o = s.o; if (o.layers.mask !== HID || !o.parent || o.material !== s.mat || o.castShadow !== s.P.castShadow || o.receiveShadow !== s.P.receiveShadow) { siDrop(s); continue; }
+      let lv = false; for (let q = o; q; q = q.parent) { if (!q.visible) break; if (q === scene) { lv = true; break; } } if (s.P.visible !== lv) s.P.visible = lv; if (!lv) continue;
+      if (o.count !== s.cnt) { siDrop(s); continue; } if (o.instanceMatrix.version !== s.ver || (o._mwF | 0) > s.mw || (o.instanceColor ? o.instanceColor.version : -1) !== s.cver) { if ((o.matrixWorld.determinant() < 0) !== s.flip) { siDrop(s); continue; } siFill(s); } } };
   /* tile mode and mechanism mode draw the scene their own way, layer by layer: while one of them is on, nothing is baked */
   S.hold = v => { held = Math.max(0, held + (v ? 1 : -1)); if (held) restore(performance.now()); };
   /* mechanism mode gives every mechanism a layer of its own and draws them one after another. Called while nothing is baked (on hold), after the layers have been changed: from now on each thing is baked for, and given back to, the layer it is on now.
@@ -8971,20 +9023,21 @@ const PERF = (() => {
   const baked = now => { const want = S.on && !held; if (!want) { if (was) { was = false; restore(now); } return; } if (!was) { was = true; for (const ch of CH.values()) ch.t = now; }
     /* the sphere that stands in for the size of every shadow mesh: just in front of the sun, on its line of sight (inside the shadow camera's view, out of everyone else's) */
     _v.copy(sun.target.position).sub(sun.position).normalize(); fakeSphere.center.copy(sun.position).addScaledVector(_v, 30); fakeBox.min.copy(fakeSphere.center); fakeBox.max.copy(fakeSphere.center);
-    if (now - lastScan > 3000) { lastScan = now; scan(); }
+    if (now - lastScan > 3000) { lastScan = now; scan(); siScan(); } siCheck();
     /* every thing, every frame: has it moved, gone, come back, changed shape or material? */
     for (let k = 0, N = REC.length; k < N; k++) { const r = REC[k], o = r.o;
       if (r.im) { /* (one of an instanced group: its place is copied; anything else that changed about it takes it out of the group) */ const g = o.geometry, pa = g && g.attributes.position;
         if (g !== r.geo || !pa || pa.version + (g.attributes.color ? g.attributes.color.version * 4096 : 0) !== r.ver || o.material !== r.mat || o.layers.mask !== HID || o.castShadow || trOf(o)) iLeave(r);
-        else { let lv = false; for (let q = o; q; q = q.parent) { if (!q.visible) break; if (q === scene) { lv = true; break; } } const e = o.matrixWorld.elements, sn = r.snap; let mv = lv !== r.ilv; if (!mv) for (let i = 15; i >= 0; i--) if (e[i] !== sn[i]) { mv = true; break; }
-          if (mv) { r.ilv = lv; sn.set(e); r.im.mesh.instanceMatrix.array.set(lv ? e : ZERO16, r.ii * 16); r.im.dirty = true; } continue; } }
+        else { let lv = false; for (let q = o; q; q = q.parent) { if (!q.visible) break; if (q === scene) { lv = true; break; } } const e = o.matrixWorld.elements, sn = r.snap; let mv = lv !== r.ilv; if (!mv && !((o._mwF | 0) <= r.mwc)) for (let i = 15; i >= 0; i--) if (e[i] !== sn[i]) { mv = true; break; } r.mwc = FRAME.mwf;
+          if (mv) { r.ilv = lv; sn.set(e); r.im.slot.set(lv && !r.lh ? e : ZERO16, r.ii * 16); r.im.dirty = true; } continue; } }
       /* (what has stood still for a good while, baked or hidden, is looked at every other frame, half of it on each: looking at eight thousand things is itself a tenth of the frame) */
       if (((k ^ fN) & 1) && (r.loc ? r.vm && r.lok === 9 : r.ok === 9)) continue;
-      if (r.loc) { const e = o.matrix.elements, sn = r.loc; let mv = false; for (let i = 15; i >= 0; i--) if (e[i] !== sn[i] && Math.abs(e[i] - sn[i]) > 1e-6) { mv = true; break; } const g = o.geometry, pa = g && g.attributes.position, gv = pa ? pa.version + (g.attributes.color ? g.attributes.color.version * 4096 : 0) : -1;
+      if (r.loc) { const e = o.matrix.elements, sn = r.loc; let mv = false; if (!(o.matrixAutoUpdate && (o._mlF | 0) <= r.mlc)) for (let i = 15; i >= 0; i--) if (e[i] !== sn[i] && Math.abs(e[i] - sn[i]) > 1e-6) { mv = true; break; } r.mlc = FRAME.mwf; const g = o.geometry, pa = g && g.attributes.position, gv = pa ? pa.version + (g.attributes.color ? g.attributes.color.version * 4096 : 0) : -1;
         const ch2 = g !== r.geo || gv !== r.ver || o.material !== r.mat || trOf(o) !== r.tr || o.visible !== r.vis || o.parent !== r.ch.par || (r.sm ? o.castShadow : o.castShadow !== r.cast) || (r.vm ? o.layers.mask !== HID : o.layers.mask !== r.home);
         if (mv || ch2) { if (r.sm || r.vm) drop(r.ch, now); if (mv) sn.set(e); r.geo = g; r.ver = gv; r.mat = o.material; r.tr = trOf(o); r.vis = o.visible; r.cast = o.castShadow; r.lok = 0; if (o.parent !== r.ch.par) { /* (it has been taken off its group, or hung on another) */ const i = r.ch.recs.indexOf(r); if (i >= 0) r.ch.recs.splice(i, 1); if (o.parent) { r.ch = { k: "s:", recs: [r], prox: [], dirty: false, t: 0 }; toGroup(r); } else r.ch = ORPH; } }
         else if (r.lok < 9 && ++r.lok === 2 && !r.vm) { r.ch.dirty = true; r.ch.t = Math.max(r.ch.t, now - 800); } continue; }
-      const e = o.matrixWorld.elements, sn = r.snap; let mv = false; for (let i = 15; i >= 0; i--) if (e[i] !== sn[i] && Math.abs(e[i] - sn[i]) > 1e-5) { mv = true; break; }
+      /* (its place in the world is compared only if it has been worked out again since the last look: FRAME.mwf, main.js) */
+      const e = o.matrixWorld.elements, sn = r.snap; let mv = false; if (!((o._mwF | 0) <= r.mwc)) for (let i = 15; i >= 0; i--) if (e[i] !== sn[i] && Math.abs(e[i] - sn[i]) > 1e-5) { mv = true; break; } r.mwc = FRAME.mwf;
       let lv = false; for (let q = o; q; q = q.parent) { if (!q.visible) break; if (q === scene) { lv = true; break; } }
       const g = o.geometry, pa = g && g.attributes.position, gv = pa ? pa.version + (g.attributes.color ? g.attributes.color.version * 4096 : 0) : -1, gch = g !== r.geo || gv !== r.ver, mch = o.material !== r.mat || trOf(o) !== r.tr, cch = r.sm ? o.castShadow : o.castShadow !== r.cast, lch = lv !== r.lv || (r.vm ? o.layers.mask !== HID : o.layers.mask !== r.home);
       if (mv || gch || mch || cch || lch) { if (r.sm || r.vm) drop(r.ch, now); if (mv) sn.set(e); r.geo = g; r.ver = gv; r.mat = o.material; r.tr = trOf(o); r.lv = lv; r.cast = o.castShadow; r.ok = 0; if (mv || lch || mch) { /* (what keeps changing is left out for good; a switch thrown now and then is not that) */ if (now - (r.tc || 0) < 2500 || fN - (r.fc || 0) <= 3) { if (++r.moves >= 4) { r.dyn = true; if (S.groups) toGroup(r); } } else r.moves = 1; r.tc = now; r.fc = fN; } }
@@ -8992,11 +9045,42 @@ const PERF = (() => {
     /* (as many parts as fit into a few thousandths of a second of each frame, and always one: the whole scene is baked within a few seconds of the page opening, not half a minute) */
     for (const ch of CH.values()) if (ch.dirty && now - ch.t > 1500) { if (ch.par) buildG(ch); else build(ch); lastBuild = now; S.built = now; if (performance.now() - now > 5) break; }
     if (S.inst && now - lastInst > 1000) { lastInst = now; instPass(now); }
-    for (const G of IG.values()) if (G.dirty) { G.dirty = false; G.mesh.instanceMatrix.needsUpdate = true; } };
+    lod(); for (const G of IG.values()) if (G.dirty) pack(G); };
+  /* the pieces to be drawn, packed at the front of the mesh's list, and only those drawn: one left out (too small, out of sight, hidden) costs nothing at all */
+  const pack = G => { G.dirty = false; const S2 = G.slot, D = G.mesh.instanceMatrix.array, n = G.recs.length; let k = 0; for (let i = 0; i < n; i++) { const b = i * 16; if (S2[b + 15] !== 0) { for (let j = 0; j < 16; j++) D[k * 16 + j] = S2[b + j]; k++; } } G.mesh.count = k; G.mesh.instanceMatrix.needsUpdate = true; { const live0 = G.recs.find(Boolean), home = live0 ? live0.home : 1; G.mesh.layers.mask = k ? home : 0; } };   /* (none to draw: off every camera's layers, so not even an empty draw call is made, in the picture or the shadows) */
+  /* What cannot be seen is not drawn.
+     - Too small: a small or tiny thing is less than a pixel and a half across on the screen when it is far enough away (a screw, ten metres off). Its part of the scene's
+       mesh for small (or tiny) things is then left out of the picture, and its shadows out of the shadow map while they would be under three pixels.
+     - Shadows out of sight: the shadow meshes cover the whole table, and a shadow can only matter where it can land in the picture. A shadow mesh is left out when the
+       box round its things, drawn out along the sunlight down to the floor (everything its shadow could fall on), is outside what the camera sees.
+     - The moving pieces are weighed one by one in both ways, and only those left are given to the graphics card (pack()).
+     Measured from the camera every frame, with a little room either side of the size limit so nothing flickers at the edge. Switched off (everything drawn) while tile or
+     mechanism mode draws the scene its own way, and for an orthographic camera. */
+  const _cp = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sb = new THREE.Box3(), _sb2 = new THREE.Box3(), _sd = new THREE.Vector3(), _ss = new THREE.Sphere(); let lodWas = false; S.lod = true; S.lodStat = { hid: 0, shown: 0, ih: 0, shOff: 0 };
+  const FLOORY = -6;   /* (the lowest a shadow can fall: the floor under the table) */
+  const lod = () => { const on = S.lod && !held && !FRAME.rn && camera.isPerspectiveCamera;
+    if (!on) { if (lodWas) { lodWas = false; for (const p of PG.children) if (p.userData.lod) p.visible = true; for (const G of IG.values()) { for (const r of G.recs) if (r && r.lh) { r.lh = false; G.slot.set(r.ilv ? r.snap : ZERO16, r.ii * 16); G.dirty = true; } if (G.dirty) pack(G); } for (const s of SI.values()) { s.vis.fill(1); siPack(s); } } return; }
+    lodWas = true; camera.updateMatrixWorld(); _cp.setFromMatrixPosition(camera.matrixWorld); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    _sd.copy(sun.target.position).sub(sun.position).normalize(); const down = Math.max(.15, -_sd.y);
+    const K = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); let hid = 0, shown = 0, ih = 0, shOff = 0;
+    const shadowSeen = box => { const L = (box.max.y - FLOORY) / down; _sb.copy(box); _sb2.copy(box).translate(_cp.set(0, 0, 0).addScaledVector(_sd, L)); _sb.union(_sb2); return _fr.intersectsBox(_sb); };
+    if (camera.parent) _cp.setFromMatrixPosition(camera.matrixWorld); else _cp.copy(camera.position); const cx = _cp.x, cy = _cp.y, cz = _cp.z;
+    for (const p of PG.children) { const L = p.userData.lod; if (!L) continue; _cp.set(cx, cy, cz); const d = Math.max(.01, L.box.distanceToPoint(_cp)), px = L.rm * K / d, lim = L.sh ? 3 : 1.5;
+      let v = !L.c || (p.visible ? px >= lim * .8 : px >= lim); if (v && L.sh && !shadowSeen(L.box)) { v = false; shOff++; } if (v !== p.visible) p.visible = v; if (v) shown++; else hid++; }
+    for (const G of IG.values()) { const A = G.slot; for (const r of G.recs) { if (!r) continue; const e = r.snap, dx = e[12] - cx, dy = e[13] - cy, dz = e[14] - cz, d = Math.max(.01, Math.sqrt(dx * dx + dy * dy + dz * dz) - r.ir), px = r.ir * K / d;
+        let h = r.lh ? px < 1.5 : px < 1.2; if (!h) { const L = (e[13] + r.ir - FLOORY) / down; _ss.center.set(e[12] + _sd.x * L / 2, e[13] + _sd.y * L / 2, e[14] + _sd.z * L / 2); _ss.radius = r.ir + L / 2; if (!_fr.intersectsSphere(_ss)) h = true; }
+        if (h !== r.lh) { r.lh = h; A.set(r.ilv && !h ? e : ZERO16, r.ii * 16); G.dirty = true; } if (h) ih++; } }
+    let sh2 = 0; for (const s of SI.values()) { if (!s.P.visible) continue; const C = s.cen, Rr = s.rad, V = s.vis, cs = s.P.castShadow; let ch = s.dirty;
+      for (let i = 0; i < s.n; i++) { const x = C[i * 3], y = C[i * 3 + 1], z = C[i * 3 + 2], r = Rr[i], dx = x - cx, dy = y - cy, dz = z - cz, d = Math.max(.01, Math.sqrt(dx * dx + dy * dy + dz * dz) - r), px = r * K / d;
+        let v = V[i] === 1 ? px >= 1.2 : px >= 1.5; if (v) { if (cs) { const L = (y + r - FLOORY) / down; _ss.center.set(x + _sd.x * L / 2, y + _sd.y * L / 2, z + _sd.z * L / 2); _ss.radius = r + L / 2; } else { _ss.center.set(x, y, z); _ss.radius = r; } v = _fr.intersectsSphere(_ss); }
+        const vv = v ? 1 : 0; if (vv !== V[i]) { V[i] = vv; ch = true; } if (!v) sh2++; } if (ch) siPack(s); }
+    S.lodStat.hid = hid; S.lodStat.shown = shown; S.lodStat.ih = ih; S.lodStat.shOff = shOff; S.lodStat.siHid = sh2; };
+  const siPack = s => { s.dirty = false; const D = s.P.instanceMatrix.array, o = s.o, IC = o.instanceColor, PC = s.P.instanceColor; let k = 0; for (let i = 0; i < s.n; i++) { if (s.vis[i] !== 1) continue; for (let j = 0; j < 16; j++) D[k * 16 + j] = s.slot[i * 16 + j]; if (IC && PC) { PC.array[k * 3] = IC.array[i * 3]; PC.array[k * 3 + 1] = IC.array[i * 3 + 1]; PC.array[k * 3 + 2] = IC.array[i * 3 + 2]; } k++; }
+    s.P.count = k; s.P.instanceMatrix.needsUpdate = true; if (PC) PC.needsUpdate = true; s.P.layers.mask = k ? 1 : 0; };
   S.count = () => { let np = 0, ns = 0, nvz = 0, nd = 0; for (const ch of CH.values()) np += ch.prox.length; for (const r of REC) { if (r.sm) ns++; if (r.vm) nvz++; if (r.dyn) nd++; } let ni = 0, nm = 0; for (const G of IG.values()) { ni++; nm += G.n; } return Object.assign(S.stats, { instGroups: ni, instPieces: nm, proxies: np, shadowMerged: ns, drawMerged: nvz, dyn: nd, recs: REC.length, dirty: [...CH.values()].filter(c => c.dirty).length }); };
   /* (for measuring: everything that is waiting to be baked is baked now) */
   S.flush = () => { let n = 0; for (const ch of CH.values()) if (ch.dirty) { if (ch.par) buildG(ch); else build(ch); n++; } instPass(performance.now() + 1e6); return n; };
-  S.inst = true; S.IG = IG;
+  S.inst = true; S.IG = IG; S.SI = SI;
   S.groups = true; S.batch = !(navigator.deviceMemory && navigator.deviceMemory <= 2);   /* (on a device with very little memory only the shadows are baked) */
 
   // ---- 4. quality ----
@@ -10096,28 +10180,52 @@ const SOLID = (() => {
     if (extra.length) { const all = new Float32Array(k + extra.length); all.set(pos.subarray(0, k)); all.set(extra, k); return finish(all, all.length, list, ends); }
     return finish(pos, k, list, ends); };
   const finish = (pos, k, list, ends) => {
-    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, k), 3)); const bvh = new MeshBVH(geo, { maxLeafTris: 12 }); return { bvh, geo, list, tris: k / 9, ends }; };
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, k), 3)); const bvh = new MeshBVH(geo, { maxLeafTris: 12 }); return { bvh, geo, list, tris: k / 9, ends, dead: new Uint8Array(list.length), nDead: 0 }; };
   /* the table: its top as a solid slab (the plain table, or the mahogany one's top), so the car can drive under it in a free run and not up through it */
   const slab = () => { const g = new THREE.BoxGeometry(1, 1, 1); const m = new THREE.Mesh(g); const th = typeof ART !== "undefined" && ART.on ? .9 : .5;
     m.scale.set(TBL.x1 - TBL.x0 + 2 * TBX, th, TBL.z1 - TBL.z0 + 2 * TBX); m.position.set((TBL.x0 + TBL.x1) / 2, -th / 2 - .01, (TBL.z0 + TBL.z1) / 2); m.updateMatrixWorld(true); return { o: m, f: 0, bb: new THREE.Box3().setFromObject(m) }; };
-  let watchA = [], watchB = [], tB = 0, tWatch = 0;
-  S.build = () => { const t0 = performance.now(); const a = cand(false); a.push(slab()); A = build(a); watchA = a;
+  let watchA = [], tB = 0, tWatch = 0; const EX = [];   // EX: small hierarchies added later (things that have come to rest since), each built from only those things
+  S.build = () => { const t0 = performance.now(); const a = cand(false); a.push(slab()); A = build(a); watchA = a; for (const c of a) c.H = A;
     S.tris = (A ? A.tris : 0) + (B ? B.tris : 0); S.n = a.length; S.ms = Math.round(performance.now() - t0); S.on = !!A; tB = 0; return S; };
-  /* the mechanisms: watched while they run; whatever has stayed still for the watch becomes solid. Checked again every few seconds: anything seen moving is dropped */
-  const stillB = new Map();   // mesh -> [fingerprint, seconds seen unmoved]
-  S.watch = dt => { tWatch += dt; if (tWatch < 1) return; const el = tWatch; tWatch = 0;
-    if (!S.candB || (S.candT = (S.candT || 0) + el) > 30) { S.candB = cand(true); S.candT = 0; }   /* (the list of the mechanisms' meshes, looked up afresh every half minute) */
-    for (const c of S.candB) { c.f = fp(c.o); const r = stillB.get(c.o); if (!r) stillB.set(c.o, [c.f, 0, c]); else if (r[0] !== c.f) { r[0] = c.f; r[1] = -1e9; } else r[1] += el; }
-    // the town: a thing in set A that has moved (a boat, a bird) leaves it
-    let movedA = false; for (const c of watchA) if (c.f && fp(c.o) !== c.f) { c.f = 0; c.moved = true; movedA = true; }
-    if (movedA) { const keep = watchA.filter(c => !c.moved); A = build(keep); watchA = keep; }
-    tB += el; const ready = [...stillB.values()].filter(r => r[1] >= 24).map(r => r[2]), changed = B ? ready.length !== B.list.length || B.list.some(c => !stillB.get(c.o) || stillB.get(c.o)[1] < 24) : ready.length > 0;
-    if (changed && (tB > 26 || B)) { B = ready.length ? build(ready) : null; S.tris = (A ? A.tris : 0) + (B ? B.tris : 0); } };
+  /* Watching, once a second. A hierarchy is never built again while the game runs: building one takes from a tenth of a second to more than one, and doing it every
+     time a part of a mechanism started or stopped (or a boat moved) froze the picture every second or two. Instead:
+     - a thing seen moving is switched off where it is, inside its hierarchy (its triangles are passed over: near(), below); for a mechanism's part that is for good
+       (it is a moving part);
+     - the mechanisms' parts are watched from the start; those that have not moved for 24 seconds are built into the mechanisms' hierarchy, once;
+     - a thing that comes to rest later, out of the town, or a part first seen later, is added in a small hierarchy of its own with the others that came to rest
+       with it (a few hundred triangles to a few thousand: no pause). When there are more than eight of those they are put together into one, again small.
+     Whether a thing has moved is told by FRAME.mwf (main.js): its place is only compared if it has been worked out again since the last look. */
+  const moved = c => { const o = c.o; if (c.chk !== undefined && (o._mwF | 0) <= c.chk && (!o.isInstancedMesh || (o.instanceMatrix.version === c.iv && o.count === c.ic)) && o.parent) { c.chk = FRAME.mwf; return false; }
+    c.chk = FRAME.mwf; if (o.isInstancedMesh) { c.iv = o.instanceMatrix.version; c.ic = o.count; } const f = fp(o); if (c.f === undefined || c.f === 0) { c.f = f; return false; } if (f === c.f) return false; c.f = f; return true; };
+  const kill = c => { const H = c.H; if (!H) return; const i = H.list.indexOf(c); if (i >= 0 && !H.dead[i]) { H.dead[i] = 1; H.nDead++; } c.H = null; };
+  const addEx = list => { if (!list.length) return; const H = build(list); if (!H) return; for (const c of list) c.H = H; EX.push(H);
+    if (EX.length > 8) { const all = []; for (const h of EX) h.list.forEach((c, i) => { if (!h.dead[i]) all.push(c); }); EX.length = 0; const M = build(all); if (M) { for (const c of all) c.H = M; EX.push(M); } }
+    S.tris = (A ? A.tris : 0) + BS.reduce((n, h) => n + h.tris, 0) + EX.reduce((n, h) => n + h.tris, 0); };
+  let candB = null, rest = [];   // rest: things waiting to come to rest (out of the town, after moving)
+  S.watch = dt => { tWatch += dt; if (tWatch < 1) return; const el = tWatch; tWatch = 0; tB += el;
+    if (!candB) { candB = cand(true); for (const c of candB) { c.still = 0; c.dyn = false; } S.candB = candB; }   /* (the mechanisms' parts, found once) */
+    for (const c of candB) { if (c.dyn) continue; if (moved(c)) { c.dyn = true; kill(c); } else c.still += el; }
+    // the town: a thing that has moved (a boat, a bird) is switched off; it is watched, and if it comes to rest again (moved by hand, say) it is made solid again where it is now
+    for (const c of watchA) { if (c.gone) continue; if (moved(c)) { kill(c); c.gone = true; c.still = 0; rest.push(c); } }
+    const back = []; rest = rest.filter(c => { if (moved(c)) { c.still = 0; return true; } c.still += el; if (c.still >= 60 && c.o.parent) { back.push({ o: c.o, f: c.f, bb: c.bb, still: 0 }); return false; } return true; });
+    if (back.length) { addEx(back); for (const c of back) { c.chk = undefined; c.f = undefined; watchA.push(c); } }
+    // the mechanisms: built once, from all that has stayed still for 24 seconds; parts that come to rest later, in a small hierarchy of their own
+    /* (one mechanism a second, so no single pause is long: their parts are found under each mechanism's own group) */
+    if (tB > 26 && BQ === null) { BQ = []; const by = new Map(); for (const c of candB) { if (c.dyn || c.still < 24) continue; let r = c.o; while (r.parent && r.parent !== scene) r = r.parent; let L = by.get(r); if (!L) by.set(r, L = []); L.push(c); } BQ = [...by.values()]; }
+    if (BQ && BQ.length) { const L = BQ.shift().filter(c => !c.dyn); const H = L.length ? build(L) : null; if (H) { for (const c of L) c.H = H; BS.push(H); H.box = new THREE.Box3(); for (const c of L) H.box.union(c.bb); B = BS[0]; } S.tris = (A ? A.tris : 0) + BS.reduce((n, h) => n + h.tris, 0) + EX.reduce((n, h) => n + h.tris, 0); }
+    else if (BQ) { const late = candB.filter(c => !c.dyn && !c.H && c.still >= 24); if (late.length) addEx(late); } };
+  let BQ = null; const BS = [];   // BS: the mechanisms' hierarchies, one for each mechanism
   /* once a tick: for each sphere, the nearest point of anything solid (within reach) */
   const hit = { point: new V3(), distance: 0, faceIndex: 0 }, best = { point: new V3(), distance: 0, faceIndex: 0 };
-  const near = (H, c, max) => { if (!H) return false; const r = H.bvh.closestPointToPoint(c, hit, 0, max); if (!r) return false; if (r.distance < best.distance) { best.point.copy(r.point); best.distance = r.distance; best.faceIndex = r.faceIndex; best.H = H; } return true; };
+  const _tp = new V3(), _cpt = new V3(), meshIdx = (H, f) => { f = Math.floor(H.geo.index.getX(f * 3) / 3); const e = H.ends; let lo = 0, hi = e.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (e[m] <= f) lo = m; else hi = m - 1; } return lo; };
+  const near = (H, c, max) => { if (!H) return false;
+    if (!H.nDead) { const r = H.bvh.closestPointToPoint(c, hit, 0, max); if (!r) return false; if (r.distance < best.distance) { best.point.copy(r.point); best.distance = r.distance; best.faceIndex = r.faceIndex; best.H = H; } return true; }
+    /* (some of its things are switched off: the nearest triangle that is not one of theirs) */
+    let bd = max, bf = -1; H.bvh.shapecast({ boundsTraverseOrder: b => b.distanceToPoint(c), intersectsBounds: (b, leaf, score) => score < bd ? 1 : 0,
+      intersectsTriangle: (tri, ti) => { if (H.dead[meshIdx(H, ti)]) return false; tri.closestPointToPoint(c, _tp); const d = _tp.distanceTo(c); if (d < bd) { bd = d; bf = ti; _cpt.copy(_tp); } return false; } });
+    if (bf < 0) return false; if (bd < best.distance) { best.point.copy(_cpt); best.distance = bd; best.faceIndex = bf; best.H = H; } return true; };
   S.prep = p => { S.hits = 0; for (let j = 0; j < SPH.length; j++) { const c = C[j]; c.on = false; _q.copy(SPH[j]).applyQuaternion(drv.q).add(p); best.distance = 1e9; best.H = null; const reach = RS + .25 + Math.min(.4, drv.v.length() * .02);
-      near(A, _q, reach); near(B, _q, reach); if (!best.H) continue;
+      near(A, _q, reach); for (const h of BS) if (h.box.distanceToPoint(_q) < reach) near(h, _q, reach); for (const h of EX) near(h, _q, reach); if (!best.H) continue;
       // which side: the triangle's own normal tells inside from outside (a sphere that has got right inside a wall is pushed back the way the wall faces)
       const P = best.H.geo.attributes.position, I = best.H.geo.index, f = best.faceIndex * 3; _a.fromBufferAttribute(P, I.getX(f)); _b.fromBufferAttribute(P, I.getX(f + 1)); _c.fromBufferAttribute(P, I.getX(f + 2));   /* (the hierarchy reorders the index, not the points) */ _tri.set(_a, _b, _c); _tri.getNormal(_nn);
       const d = _w.subVectors(_q, best.point); let dl = d.length(); if (dl > 1e-5) { d.multiplyScalar(1 / dl); if (d.dot(_nn) < -.2 && dl < RS * .9) { /* (behind a face it can see: inside the thing) */ d.copy(_nn).negate(); } } else d.copy(_nn);
@@ -10125,10 +10233,10 @@ const SOLID = (() => {
   /* every small step: each sphere that is into a surface is pushed out of it, at the point of the sphere nearest to it */
   S.step = h => { const p = drv.p; for (let j = 0; j < SPH.length; j++) { const c = C[j]; if (!c.on) continue; _q.copy(SPH[j]).applyQuaternion(drv.q).add(p); const d = _w.subVectors(_q, c.p).dot(c.n), pen = RS - d; if (pen <= 0) continue;
       _r.copy(c.n).multiplyScalar(-RS).add(_q).sub(p); const j0 = contact(_r, c.n, Math.min(pen, .25), null, .25, .5, h); if (j0 > 0) { drv.sHit = Math.max(drv.sHit || 0, j0); if (c.low) drv.sLow = true; } } };
-  S.dbg = () => ({ A, B, C, surfaceAt });
+  S.dbg = () => ({ A, B, BS, EX, C, surfaceAt });
   /* (which mesh a triangle came from: for the tests) */ S.meshOf = (H, f) => { f = Math.floor(H.geo.index.getX(f * 3) / 3); const e = H.ends; let lo = 0, hi = e.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (e[m] <= f) lo = m; else hi = m - 1; } return H.list[lo]; };
   S.last = []; const rec = (H, f, pt) => { if (S.rec) S.last.push([H === A ? "A" : "B", S.meshOf(H, f), pt.clone()]); };
-  S.info = () => ({ on: S.on, n: S.n, tris: S.tris, ms: S.ms, a: A ? A.tris : 0, b: B ? B.tris : 0, bN: B ? B.list.length : 0, hits: S.hits });
+  S.info = () => ({ on: S.on, n: S.n, tris: S.tris, ms: S.ms, a: A ? A.tris : 0, b: BS.reduce((n, h) => n + h.tris, 0), bN: BS.reduce((n, h) => n + h.list.length, 0), bH: BS.length, hits: S.hits, deadA: A ? A.nDead : 0, deadB: BS.reduce((n, h) => n + h.nDead, 0), ex: EX.length });
   return S; })();
 SOLIDH = SOLID;
 /* built once the page is ready (the town and the mechanisms exist), then the mechanisms are watched */
@@ -10268,8 +10376,15 @@ addEventListener("keydown", e => { if (e.repeat || /INPUT|TEXTAREA/.test(e.targe
 // ---------- sound: everything is synthesised here, nothing is loaded ----------
 let AC = null, master = null, mg = null, mus = null, nbuf = null;
 // ---------- the player's own settings (the Settings screen on the main menu): kept on this device, used every time the game is opened ----------
-const SET0 = { steer: 85, look: 100, invY: false, cam: 0, music: true, mus: 70, sfx: 80, dead: 14, vib: true, pad: 100, fx: null, winter: true, nuke: false }, SET = Object.assign({}, SET0);   /* (winter: snow on the town and falling, ice on the water: on unless the player turns it off) */
+/* the frame rate, if the player wants to see it (Settings, Picture): frames a second and the time of one frame, over the last half second, and the picture quality */
+const FPS = (() => { let el = null, raf = 0, n = 0, t0 = 0, worst = 0, last = 0; const S = {};
+  const tick = now => { raf = requestAnimationFrame(tick); n++; if (last) worst = Math.max(worst, now - last); last = now; if (now - t0 < 500) return; const f = n * 1000 / (now - t0); el.textContent = Math.round(f) + " fps · " + (1000 / f).toFixed(1) + " ms (slowest " + worst.toFixed(0) + ") · " + d.PERF.label(); el.style.color = f >= 55 ? "#8ce99a" : f >= 30 ? "#ffd43b" : "#ff8787"; n = 0; t0 = now; worst = 0; };
+  S.on = v => { if (v && !el) { el = document.createElement("div"); el.id = "gFps"; el.style.cssText = "position:fixed;left:50%;bottom:6px;transform:translateX(-50%);z-index:70;font:700 12px/1.2 ui-monospace,Menlo,Consolas,monospace;padding:4px 9px;border-radius:8px;background:rgba(8,16,30,.72);pointer-events:none;white-space:nowrap"; document.body.appendChild(el); }
+    if (!el) return; el.style.display = v ? "block" : "none"; cancelAnimationFrame(raf); if (v) { n = 0; t0 = performance.now(); last = 0; worst = 0; el.textContent = "…"; raf = requestAnimationFrame(tick); } };
+  return S; })();
+const SET0 = { steer: 85, look: 100, invY: false, cam: 0, music: true, mus: 70, sfx: 80, dead: 14, vib: true, pad: 100, fx: null, winter: true, nuke: false, fps: false }, SET = Object.assign({}, SET0);   /* (winter: snow on the town and falling, ice on the water: on unless the player turns it off) */
 try { const s = JSON.parse(localStorage.getItem("crr-set") || "null"); if (s && typeof s === "object") for (const k in SET0) if (typeof s[k] === typeof SET0[k] || (k === "fx" && typeof s[k] === "boolean")) SET[k] = s[k]; else if (k === "music") { const o = localStorage.getItem("crr-music"); if (o === "0") SET.music = false; } } catch (e) { }
+if (SET.fps) FPS.on(true);
 try { if (localStorage.getItem("crr-def-w") !== "1") { localStorage.setItem("crr-def-w", "1"); SET.winter = true; } } catch (e) { }   /* (winter on for every player once, 1 Dec 2026; after that the switch before each race decides) */
 SET.nuke = false;   /* ("Map after the bomb" is gone from the settings: 1 Dec 2026) */
 const setSave = () => { try { localStorage.setItem("crr-set", JSON.stringify(SET)); } catch (e) { } };
@@ -10453,7 +10568,7 @@ const menu = () => { if (wasInGame) { wasInGame = false; fresh(); } phase = "men
 const creditsHtml = () => { const L = (d.SND && d.SND.credits || []).concat(SFX_CREDITS); return `<details id="gCredits" class="gsn"><summary>Music and sound credits</summary>${L.map(([h, rows]) => `<h4>${esc(h)}</h4><ul>${rows.map(r => `<li>“${esc(r[0])}” · ${esc(r[1])}${r[2] ? ` · <a href="${esc(r[2])}" target="_blank" rel="noopener">${esc(r[2].replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}</li>`).join("")}</ul>`).join("")}</details>`; };
 // Settings: everything a player may want to set for themselves. Each change takes effect at once and is kept for next time.
 const settings = () => { phase = "settings"; orbit(); const V = d.CVIEWS, sl = (id, label, min, max, step, unit) => `<div class="gsl"><div><span>${label}</span><b id="${id}V">${SET[id]}${unit}</b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${SET[id]}"></div>`, tg = (id, label, on, a = "On", b = "Off") => `<div class="gset"><span>${label}</span><div><button class="gb sm" id="${id}">${on ? a : b}</button></div></div>`;
-  show(`<h2>Settings</h2><div class="gsc"><div class="gsh">Picture</div>${tg("sGfx", "Picture quality", true, d.PERF.label())}<p class="gsn">Auto finds the finest picture that still runs smoothly on this device. Low is the fastest, Ultra the finest.</p>${tg("sFx", "Reflections and glow", $("fxBtn").classList.contains("on"))}${tg("sWin", "Winter: snow and ice", SET.winter !== false)}<div class="gsh">Driving</div>${sl("steer", "Steering sensitivity", 40, 150, 5, "%")}<div class="gsh">Camera</div>${tg("sCam", "View at the start", true, V[SET.cam][0])}${sl("look", "Look-round sensitivity", 40, 200, 10, "%")}${tg("sInv", "Look up and down", !SET.invY, "Normal", "Inverted")}
+  show(`<h2>Settings</h2><div class="gsc"><div class="gsh">Picture</div>${tg("sGfx", "Picture quality", true, d.PERF.label())}<p class="gsn">Auto finds the finest picture that still runs smoothly on this device. Low is the fastest, Ultra the finest.</p>${tg("sFx", "Reflections and glow", $("fxBtn").classList.contains("on"))}${tg("sWin", "Winter: snow and ice", SET.winter !== false)}${tg("sFps", "Show frame rate", SET.fps === true)}<div class="gsh">Driving</div>${sl("steer", "Steering sensitivity", 40, 150, 5, "%")}<div class="gsh">Camera</div>${tg("sCam", "View at the start", true, V[SET.cam][0])}${sl("look", "Look-round sensitivity", 40, 200, 10, "%")}${tg("sInv", "Look up and down", !SET.invY, "Normal", "Inverted")}
     <div class="gsh">Sound</div>${tg("sMus", "Music", musicOn)}${sl("mus", "Music volume", 0, 100, 5, "%")}${sl("sfx", "Effects volume", 0, 100, 5, "%")}${creditsHtml()}
     <div class="gsh">Controller and touch</div>${sl("dead", "Stick dead zone", 4, 35, 1, "%")}${tg("sVib", "Controller vibration", SET.vib)}${sl("pad", "Touch button size", 70, 140, 5, "%")}
     </div><button class="gb pri" id="mBack">Done</button><button class="gb" id="sDef">Back to the defaults</button>`);
@@ -10461,7 +10576,7 @@ const settings = () => { phase = "settings"; orbit(); const V = d.CVIEWS, sl = (
   $("sCam").onclick = () => { SET.cam = (SET.cam + 1) % V.length; d.CAM.view = SET.cam; $("gCam").textContent = "Camera: " + V[SET.cam][0]; camRShow(); setSave(); settings(); }; $("sInv").onclick = () => { SET.invY = !SET.invY; setApply(); setSave(); settings(); };
   $("sMus").onclick = () => { setMusic(!musicOn); settings(); }; $("sVib").onclick = () => { SET.vib = !SET.vib; setSave(); settings(); if (SET.vib) rumble(.6, 160); }; $("sFx").onclick = () => { SET.fx = !$("fxBtn").classList.contains("on"); setApply(); setSave(); settings(); };
   $("sGfx").onclick = () => { const o = ["auto", 0, 1, 2, 3], i = o.indexOf(d.PERF.get()); d.PERF.set(o[(i + 1) % o.length]); settings(); };   /* (kept by the picture code itself, under its own name: it is needed before the game starts) */
-  $("sWin").onclick = () => { SET.winter = SET.winter === false; setApply(); setSave(); settings(); }; $("sDef").onclick = () => { Object.assign(SET, SET0, { fx: null }); d.PERF.userFx(null); d.PERF.set("auto"); musicOn = SET.music; $("gMus").classList.toggle("off", !musicOn); d.CAM.view = SET.cam; $("gCam").textContent = "Camera: " + V[SET.cam][0]; setApply(); setSave(); settings(); }; $("mBack").onclick = menu; };
+  $("sWin").onclick = () => { SET.winter = SET.winter === false; setApply(); setSave(); settings(); }; $("sFps").onclick = () => { SET.fps = !SET.fps; setSave(); FPS.on(SET.fps); settings(); }; $("sDef").onclick = () => { Object.assign(SET, SET0, { fx: null }); d.PERF.userFx(null); d.PERF.set("auto"); musicOn = SET.music; $("gMus").classList.toggle("off", !musicOn); d.CAM.view = SET.cam; $("gCam").textContent = "Camera: " + V[SET.cam][0]; setApply(); setSave(); settings(); }; $("mBack").onclick = menu; };
 /* a short shake of the controller in the player's hands (where the browser and the controller can) */
 let padNow = null; const rumble = (s, ms) => { if (!SET.vib || !padNow) return; try { const a = padNow.vibrationActuator; if (a && a.playEffect) a.playEffect("dual-rumble", { duration: ms, strongMagnitude: Math.min(1, s), weakMagnitude: Math.min(1, s * .6) }); } catch (e) { } };
 const askName = next => { show(`<h2>Your name</h2><p>Shown to the other players and on the leaderboard.</p><input id="mName" maxlength="60" placeholder="Type any name" value="${esc(name)}"><button class="gb pri" id="mOk">Continue</button><button class="gb" id="mBack">Back</button>`);
