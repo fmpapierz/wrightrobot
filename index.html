@@ -3338,6 +3338,48 @@ let mwSkip = false; const MWSKIP = !!window.GAME;   /* (round 82: see O3.updateM
       if (mwSkip === true && c.visible === false) { if (force === true) c._mwS = true; continue; }
       if (c._mwS === true) { c._mwS = false; c.updateMatrixWorld(true); continue; }
       if (c.matrixWorldAutoUpdate === true || force === true) c.updateMatrixWorld(force); } }; }
+/* (round 82) THE STILL PARTS OF THE WORLD (the game only). Most of what the frame's pass goes through never moves (the frames of the mechanisms, the town),
+   and the pass is slow per thing (every kind of thing is a different shape to the browser). A part of the scene that has not moved for a second and a half,
+   under parents that have not either, is frozen: the pass leaves it out (matrixWorldAutoUpdate off), and instead, every frame, the positions, turns and sizes of
+   all its things (and the matrices of those that keep their own) are compared with what they were, from flat lists, a quarter of them each frame. When
+   anything about one changes, its part is thawed before the pass, so the pass works it out in that same frame (at most three frames after the change). A thing
+   added to or taken off a frozen part thaws it too. A thing that thaws its part twice is never frozen again. (This takes the place of round 81's TOWN,
+   which froze the still town for good on what it saw in seven seconds.) */
+const FRZ = (() => { const S = { on: !!window.GAME, roots: 0, nodes: 0, thaws: 0 }; if (!S.on) return S;
+  let ND = [], PO = [], QU = [], SC = [], ME = [], RT = [], SN = new Float64Array(26 * 1024), n = 0, dead = 0, VW = [], VR = [];
+  const STILL = 90, ROOTS = new Set(); let ck = 0;
+  const thaw = (R, who) => { if (!R._frz) return; R._frz = false; R.matrixWorldAutoUpdate = true; ROOTS.delete(R); S.thaws++; if (who) who._frzBad = (who._frzBad || 0) + 1; for (let i = 0; i < n; i++) if (RT[i] === R) { RT[i] = null; dead++; } for (let i = 0; i < VR.length; i++) if (VR[i] === R) VR[i] = null; };
+  S.thaw = thaw;
+  const thawUp = (o, who) => { for (let q = o; q; q = q.parent) if (q._frz === true) thaw(q, who || o); };
+  const freeze = R => { mwSkip = MWSKIP; try { R.updateMatrixWorld(true); } finally { mwSkip = false; }   /* (what is hidden in it is marked and worked out when shown, as in the pass; the left-out screws are not worked out at all) */
+    /* (frozen parts inside it are taken into it: their rows go) */ const inner = new Set(); R.traverse(o => { if (o !== R && o._frz === true) { o._frz = false; o.matrixWorldAutoUpdate = true; ROOTS.delete(o); inner.add(o); } }); if (inner.size) { for (let i = 0; i < n; i++) if (RT[i] !== null && inner.has(RT[i])) { RT[i] = null; dead++; } for (let i = 0; i < VR.length; i++) if (VR[i] !== null && inner.has(VR[i])) VR[i] = null; }
+    R._frz = true; R.matrixWorldAutoUpdate = false; ROOTS.add(R);
+    const st = [R]; while (st.length) { const o = st.pop(); if (o.userData.gameHid) continue;   /* (the screws the game leaves out: hidden for good, nothing to watch) */
+      if (o !== R && o.visible === false) { VW.push(o); VR.push(R); continue; }   /* (something hidden is only watched for being shown: then its part thaws, and the pass finds whatever changed in it meanwhile, by the positions it had when frozen) */
+      if (n * 26 + 26 > SN.length) { const b = new Float64Array(SN.length * 2); b.set(SN); SN = b; } const p = o.position, q = o.quaternion, s = o.scale, b = n * 26;
+      ND[n] = o; PO[n] = p; QU[n] = q; SC[n] = s; RT[n] = R; SN[b] = p.x; SN[b + 1] = p.y; SN[b + 2] = p.z; SN[b + 3] = q._x; SN[b + 4] = q._y; SN[b + 5] = q._z; SN[b + 6] = q._w; SN[b + 7] = s.x; SN[b + 8] = s.y; SN[b + 9] = s.z;
+      if (o.matrixAutoUpdate) ME[n] = null; else { const e = o.matrix.elements; ME[n] = e; for (let k = 0; k < 16; k++) SN[b + 10 + k] = e[k]; } n++; const ch = o.children; for (let i = 0; i < ch.length; i++) st.push(ch[i]); } };
+  /* every frame, before the pass: has anything frozen changed? (and, now and then, the lists made again without the thawed parts) */
+  S.check = () => { for (let i = 0; i < VW.length; i++) { const R = VR[i]; if (R !== null && VW[i].visible !== false) { if (R._frz) thaw(R, VW[i]); VR[i] = null; } }
+    /* (a quarter of the rows each frame: each look at a row is a few trips to memory, and something still for a second and a half that starts to move is then
+       caught within three frames, at the very start of its move; a thing caught twice is never frozen again) */
+    for (let i = (++ck) & 3; i < n; i += 4) { const R = RT[i]; if (R === null) continue; const p = PO[i], q = QU[i], s = SC[i], b = i * 26;
+      if (p.x !== SN[b] || p.y !== SN[b + 1] || p.z !== SN[b + 2] || q._x !== SN[b + 3] || q._y !== SN[b + 4] || q._z !== SN[b + 5] || q._w !== SN[b + 6] || s.x !== SN[b + 7] || s.y !== SN[b + 8] || s.z !== SN[b + 9]) { thaw(R, ND[i]); continue; }
+      const e = ME[i]; if (e !== null) for (let k = 0; k < 16; k++) if (e[k] !== SN[b + 10 + k]) { ND[i].matrixWorldNeedsUpdate = true; thaw(R, ND[i]); break; } }
+    if (dead > 512 && dead > n / 2) { const L = [...ROOTS]; ND = []; PO = []; QU = []; SC = []; ME = []; RT = []; VW = []; VR = []; n = 0; dead = 0; for (const R of L) { R._frz = false; R.matrixWorldAutoUpdate = true; ROOTS.delete(R); freeze(R); } }
+    S.roots = ROOTS.size; S.nodes = n - dead; };
+  /* now and then (one of the scene's top parts each frame): the largest parts that have stood still, under parents that stand still, are frozen */
+  let si = 0; const NO = new WeakSet();
+  const still = (o, now) => { if (o._frzBad >= 2 || NO.has(o) || o.isCamera) return false; if (o._mwF !== undefined && o._mwF > now - STILL) return false; const ch = o.children; for (let i = 0; i < ch.length; i++) if (ch[i]._frz !== true && !still(ch[i], now)) return false; return true; };
+  const sweep = (o, now) => { const ch = o.children; for (let i = 0; i < ch.length; i++) { const c = ch[i]; if (c._frz === true || c.matrixWorldAutoUpdate === false && !c.userData.townStill) continue; if (c._mwF !== undefined && c._mwF > now - STILL) { /* (it moves, so what hangs on it moves with it) */ continue; }
+      if (still(c, now)) { if (c.children.length || c.isMesh) freeze(c); } else sweep(c, now); } };
+  S.sweep = () => { const ch = scene.children; if (!ch.length || FRAME.mwf < STILL * 2) return; si = (si + 1) % ch.length; const c = ch[si], now = FRAME.mwf; if (c._frz === true || (c.matrixWorldAutoUpdate === false && !c.userData.townStill)) return; if (c._mwF !== undefined && c._mwF > now - STILL) return; if (still(c, now)) freeze(c); else sweep(c, now); };
+  S.no = o => { NO.add(o); thawUp(o); };   /* (never to be frozen: what other code moves by its matrix without telling) */
+  /* a thing hung on or taken off something frozen thaws it; a frozen part hung somewhere else thaws */
+  const O3 = THREE.Object3D.prototype, add0 = O3.add, rem0 = O3.remove;
+  O3.add = function (...a) { if (n) { thawUp(this); for (const o of a) if (o && o._frz === true) thaw(o); } return add0.apply(this, a); };
+  O3.remove = function (...a) { if (n) thawUp(this); return rem0.apply(this, a); };
+  return S; })();
 {
   const tw = TBL.x1 - TBL.x0, td = TBL.z1 - TBL.z0, cx = (TBL.x0 + TBL.x1) / 2, cz = (TBL.z0 + TBL.z1) / 2;
   TBOX = at(box(tw, .5, td, 0xe7dcc6), cx, -.25, cz); scene.add(TBOX);   /* (the plain table top: tile mode swaps it for one base board per tile) */
@@ -4653,6 +4695,7 @@ renderer.setAnimationLoop(() => {
   // keep the depth buffer tight to the view distance, so thin layers do not flicker when zoomed far out
   const cd = camera.position.distanceTo(controls.target), nn = clamp(cd * .02, .05, 5); if (Math.abs(nn - camera.near) > nn * .05) { camera.near = nn; camera.updateProjectionMatrix(); }
   /* where everything stands is worked out once a frame, here, and not again by each thing that draws the scene (tile mode draws it thirty times over) */
+  if (FRZ.on) { FRZ.check(); FRZ.sweep(); }
   FRAME.mwf++; mwSkip = MWSKIP; try { scene.updateMatrixWorld(); } finally { mwSkip = false; } scene.matrixWorldAutoUpdate = false; if (_p) _p = PRF("matrices", _p);
   if (FRAME.xp) FRAME.xp();   /* (mech.js: the exploded view shifts where parts are drawn, for this frame only) */
   if (FRAME.q) FRAME.q();   /* (perf.js: baking what stands still, picture quality) */ if (_p) _p = PRF("bake", _p);
@@ -4685,7 +4728,7 @@ if (LITE) { const seen = new Map(), TK = ["map", "emissiveMap", "normalMap", "ro
     setTimeout(slice, 30); };
   setTimeout(slice, 2500); }
 AXZ.start = (() => { const p = wpose(AX, .5, 0); return { x: p.x, y: DECK, z: p.z, h: AX.entry.h }; })(); AXZ.home = { x: -13, y: DECK, z: -44, h: 0 };
-window.__dbg = { simTick: dt => tick(dt), PH, LBL, labelsDraw, scene, camera, connect, autoMids, TBL, SM, D2P, brg, labelR, boostFX, CFG, G_AIR, get GP() { return GP; }, get CITY() { return CITY; }, FIN, zoneStart, CP, trackH, bumpCar, setGrid, gridSpot, GRID, camSync, setWires, setPower, set speed(v) { speed = v; document.getElementById("speed").value = v; }, get speed() { return speed; }, dimTags, show, applyShow, PILLARS, FRAME, CVIEWS, setRails, makeCar, setFollow, say, renderer, CARS, addCar, removeCar, STRIPS, CURBS, SV, chaseCam, CAM, BODY, PILLARS, flipCar, WIRES, DECOR, haloPin, haloHover, GP, setBody, resetCar, RAILG, DRAILS, get place() { return place; }, P: { CVx: CV.exit, RBe: RB.entry, RBx: RB.exit, WLx: WL.exit, FEe: FE.entry, FEx: FE.exit, B1e: B1 ? B1.entry : null, B2x: B2.exit, TIx: TI.exit, ti: tiEntry }, drv, setDrive, keys, surfaceAt, SURF, occ, stations, roads, INFOS, BEARINGS, setFollow, jump: k => { select(k); camera.position.copy(focusC); controls.target.copy(focusT); focusT = focusC = null; }, stations, car, course, scene, camera, controls, THREE, LW, tour, tourStart, tourGo,
+window.__dbg = { simTick: dt => tick(dt), FRZ, PH, LBL, labelsDraw, scene, camera, connect, autoMids, TBL, SM, D2P, brg, labelR, boostFX, CFG, G_AIR, get GP() { return GP; }, get CITY() { return CITY; }, FIN, zoneStart, CP, trackH, bumpCar, setGrid, gridSpot, GRID, camSync, setWires, setPower, set speed(v) { speed = v; document.getElementById("speed").value = v; }, get speed() { return speed; }, dimTags, show, applyShow, PILLARS, FRAME, CVIEWS, setRails, makeCar, setFollow, say, renderer, CARS, addCar, removeCar, STRIPS, CURBS, SV, chaseCam, CAM, BODY, PILLARS, flipCar, WIRES, DECOR, haloPin, haloHover, GP, setBody, resetCar, RAILG, DRAILS, get place() { return place; }, P: { CVx: CV.exit, RBe: RB.entry, RBx: RB.exit, WLx: WL.exit, FEe: FE.entry, FEx: FE.exit, B1e: B1 ? B1.entry : null, B2x: B2.exit, TIx: TI.exit, ti: tiEntry }, drv, setDrive, keys, surfaceAt, SURF, occ, stations, roads, INFOS, BEARINGS, setFollow, jump: k => { select(k); camera.position.copy(focusC); controls.target.copy(focusT); focusT = focusC = null; }, stations, car, course, scene, camera, controls, THREE, LW, tour, tourStart, tourGo,
   tick: (n, dt) => { for (let i = 0; i < n; i++) tick(dt); }, get simT() { return simT; }, adv(T) { while (simT < T) tick(1 / 60); } };
 
 // =====================================================================
@@ -12120,7 +12163,7 @@ let eggOn = false;
    (its lamps, its players, the goal) and anything the hidden scenes move are never left out */
 const TOWN = (() => { const S = {}; let snap = null, t = 0, done = false; const keyOf = o => { const p = o.position, q = o.quaternion, s = o.scale; return [p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z].map(v => Math.round(v * 1e4)).join(); };
   const arena = () => { const L = (d.CITY.LM || []).find(l => l.key === "united"); return L && L.G; };
-  S.tick = dt => { if (done || !d.CITY || !d.CITY.g || (d.EGG && (d.EGG.on || d.EGG.crashed || d.EGG.hell))) return; t += dt; const A = arena();
+  S.tick = dt => { if (done || !d.CITY || !d.CITY.g || (d.FRZ && d.FRZ.on) || (d.EGG && (d.EGG.on || d.EGG.crashed || d.EGG.hell))) return; t += dt; const A = arena();   /* (round 82: the world's FRZ freezes still parts exactly, the town included: this is then not needed) */
     if (!snap) { snap = new Map(); d.CITY.g.traverse(o => { snap.set(o, keyOf(o)); }); return; }
     if (t < 7) return; done = true; const moved = new Set(); for (const [o, k] of snap) if (keyOf(o) !== k) for (let q = o; q; q = q.parent) moved.add(q);
     let n = 0; const walk = o => { for (const c of o.children) { if (c === A || moved.has(c) || !snap.has(c)) { if (c !== A) walk(c); continue; } c.updateMatrixWorld(true); c.matrixWorldAutoUpdate = false; c.userData.townStill = true; n++; } }; walk(d.CITY.g); S.n = n; };
