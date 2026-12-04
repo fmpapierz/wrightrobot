@@ -3077,7 +3077,7 @@ function buildAxes(pose) {
   s.len = L;
   sdim(s, "gantry height", [1.0, 0, 2.75], [1.0, BY + 19 * MM, 2.75]); sdim(s, "pivot height", [11.6, 0, 0], [11.6, PY, 0]); sdim(s, "axe spacing", [xsA[0], PY + .75, 0], [xsA[1], PY + .75, 0]);
   sdim(s, "gantry width", [.6, BY + .5, -2.3], [.6, BY + .5, 2.3]); sdim(s, "whole section", [0, DECK + .5, -RW / 2 - .5], [L, DECK + .5, -RW / 2 - .5]);
-  sval(s, "axe length (pivot to blade edge)", fmtLen(2.85)); sval(s, "blade clears the road by", fmtLen(.15)); sval(s, "swing", "±" + Math.round(DEL * 180 / Math.PI) + "° each side"); sval(s, "crank radius", fmtLen(r)); sval(s, "con-rod length", fmtLen(Lc)); sval(s, "rocker arm", fmtLen(Lr)); sval(s, "one swing cycle at 1×", "4.2 s");
+  sval(s, "axe length (pivot to the lowest point of the blade)", fmtLen(2.945)); sval(s, "blade clears the road by", fmtLen(.055) + " in the middle of the road, " + fmtLen(.595) + " at the road's edge");   /* (round 88: measured on the drawn axe head: its lowest point is 441.8 mm from the shaft, so 8 mm above the road, not the 23 mm that stood here; at the edge of the 510 mm road the blade is 35° up) */ sval(s, "swing", "±" + Math.round(DEL * 180 / Math.PI) + "° each side"); sval(s, "crank radius", fmtLen(r)); sval(s, "con-rod length", fmtLen(Lc)); sval(s, "rocker arm", fmtLen(Lr)); sval(s, "one swing cycle at 1×", "4.2 s");
   s.exit = wpose(s, L, 0);
   s.enter = () => { s.cs = "go"; s.i = 0; s.cx = 0; };
   s.seek = lx => { s.cx = clamp(lx, 0, L); s.i = xsA.findIndex(x => x - 1.05 >= s.cx - 1e-6); if (s.i < 0) s.i = xsA.length; };
