@@ -332,6 +332,14 @@ function screwTerm(n, pitch = .13) {
   return g;
 }
 function board(w, d, c) { return at(box(w, .05, d, c), 0, .055, 0); }
+/* (round 87: where a speed controller stood on the Ferris wheel, the platforms and the sliding bridge. Those three are off the Buy list, so the branch from the bus runs straight on to the motor:
+   nothing is drawn here but the two wires. The keep-clear patch and the four wire ends are the controller's own, so every wire route and the scenery round it stay where they were) */
+const FEEDT = [];   /* (the pieces of wire drawn by feedThrough: shown and hidden with the wiring) */
+function feedThrough(name) {
+  const g = new THREE.Group(); for (const [z, c] of [[-.065, WC.pos], [.065, WC.neg]]) g.add(at(cyl(.03, 1.0, c, "x", 8), 0, .15, z));
+  g.terms = { inP: new V3(-.5, .15, -.065), inN: new V3(-.5, .15, .065), outP: new V3(.5, .15, -.065), outN: new V3(.5, .15, .065) };
+  g.keep = [.47, .29]; g.userData.nm = name; FEEDT.push(g); return g;
+}
 function pwmController() {
   const g = new THREE.Group(); g.add(board(1.0, .62, COL.pcbB));
   g.add(at(cyl(.11, .14, 0x222222), .22, .15, -.12)); g.add(at(cyl(.06, .18, 0xf2c200), .22, .3, -.12));
@@ -356,12 +364,14 @@ function buckModule() {
   g.keep = [.31, .18]; return part(g, "BUCK");
 }
 function nanoBoard() {
-  const g = new THREE.Group(); g.add(board(.9, .36, COL.pcbB));
-  g.add(at(box(.16, .1, .14, MET(0xbbbbbb)), -.42, .13, 0)); g.add(at(box(.22, .04, .22, 0x111111), .05, .1, 0));
-  for (const z of [-.15, .15]) g.add(at(box(.8, .08, .04, 0x111111), 0, .12, z));
+  /* (round 87: the bare Nano, 45 x 18 mm, as it is bought, with its two rows of header pins up: the screw-terminal board it stood on is off the Buy list, a jumper socket goes on each pin that is used.
+     The keep-clear patch is still that of the old board, so the scenery round it stays where it was) */
+  const g = new THREE.Group(); g.add(at(box(.3, .012, .12, COL.pcbB), 0, .05, 0));
+  g.add(at(box(.06, .026, .052, MET(0xbbbbbb)), -.135, .069, 0)); g.add(at(box(.047, .008, .047, 0x111111), .03, .06, 0)); g.add(at(box(.02, .012, .03, MET(0xbbbbbb)), -.06, .062, 0));
+  for (const z of [-.051, .051]) { g.add(at(box(.254, .017, .017, 0x111111), .005, .0645, z)); for (let i = 0; i < 15; i++) g.add(at(box(.0043, .04, .0043, MET(0xd8b24a)), .1235 - i * .01693, .093, z)); }
   g.terms = {};
-  ["vin", "gnd", "rst", "v5", "a5", "a4", "a0", "gnd2"].forEach((n, i) => g.terms[n] = new V3(.38 - i * .1, .16, -.15));
-  ["d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9"].forEach((n, i) => g.terms[n] = new V3(.38 - i * .1, .16, .15));
+  ["vin", "gnd", "rst", "v5", "a5", "a4", "a0", "gnd2"].forEach((n, i) => g.terms[n] = new V3(.1235 - i * 2 * .01693, .11, -.051));
+  ["d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9"].forEach((n, i) => g.terms[n] = new V3(.1235 - i * 2 * .01693, .11, .051));
   g.keep = [.43, .14]; return part(g, "NANO");
 }
 function l298nBoard() {
@@ -755,7 +765,7 @@ const CAT = {
   RELAYL: ["Reversing controller: Arduino Nano + 2-relay module, 2 limit-switch inputs", "Controller", ["12 V in (the Nano takes it on VIN and feeds the relay module 5 V)", "the two relays swap the motor's polarity; the Nano's program runs the motor until a switch closes, waits 3.5 s, then reverses", "inputs L1 and L2 are two of the Nano's pins with their pull-ups on, COM is its GND", "no ready-made board sold on Amazon does the wait at each end, so this is a Nano with a 2-channel 5 V relay module; drawn as one board"], 12],
   BUCK: ["LM2596 buck converter", "Power module", ["12 V in, set to 6 V out", "up to 3 A"], 2],
   BUCK5: ["XL4015 buck converter", "Power module", ["12 V in, set to 6 V out", "up to 5 A"], 9],
-  NANO: ["Arduino Nano (ATmega328P)", "Microcontroller", ["5 V logic, powered from 12 V on VIN", "sits on a screw-terminal breakout"], 7],
+  NANO: ["Arduino Nano (ATmega328P)", "Microcontroller", ["5 V logic, powered from 12 V on VIN", "45 × 18 mm, with its header pins soldered in: no terminal board under it, a jumper socket (Dupont) goes on each pin that is used", "fix it down with a cable tie or a strip of double-sided foam tape through or under the board: its four corner holes are only 1.8 mm"], 7],
   MOSFET: ["MOSFET switch modules", "Switch", ["15 A / 400 W each", "a board with two switches: one switches the LED strip, the other is spare", "driven by Nano pins"], 4],
   IR: ["IR obstacle sensor module", "Sensor", ["FC-51 type, as in the DAOKI 5-pack: board 32 × 14 mm, about 45 mm long with its two 5 mm LEDs; one 3 mm fixing hole; pins OUT, GND, VCC", "3.3–5 V; sees a surface 2–30 cm away inside a 35° cone (set with the trimmer); OUT goes low when it sees something", "it stands on end under the road in a printed holder; its two LEDs come up into an opening in the deck, their tips 2 mm below the road", "three stand in a row across the road, 75 mm apart, their OUT pins joined: whichever one the car passes over pulls the line low"], 1.5],
   SERVO: ["MG996R metal-gear servo", "Servo", ["4.8–6 V, stall about 2.5 A", "about 10 kg·cm", "40 × 20 × 43 mm, 25T spline"], 4.5],
@@ -2225,7 +2235,7 @@ function buildWall(pose) {
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) g.add(at(scr(4, 16, "cap", "one of four through an ear of the servo and through the servo bracket behind it", "z"), bx + sx * u(24.5), Sy + sy * u(5), zp + u(2.5)), at(nut(4, "behind the servo bracket, on one of the four servo screws", "z", { lock: true, rev: true }), bx + sx * u(24.5), Sy + sy * u(5), zp - u(6)));
     keepZone(g, bx, zp - u(25), .45, .25); }   /* (the bracket's foot is bolted to a printed pedestal with two M4 x 16: drawn with the guides) */
   const ir = irUnderRoad(g, SX, 0);
-  const buck = buckModule(); at(buck, 3.6, 0, 3.3); g.add(buck);
+  const buck = part(buckModule(), "BUCK5"); at(buck, 3.6, 0, 3.3); g.add(buck);   /* (round 87: the XL4015 of the Buy list, as on Lower Wacker; it was drawn as an LM2596) */
   const nano = nanoBoard(); at(nano, 5.3, 0, 3.3); g.add(nano);
   tag(g, "buck converter 12V→6V", 3.6, .55, 3.3); tag(g, "Arduino Nano", 5.3, .55, 3.3);
   tag(g, "MG996R servo + arm", Sx + .3, Sy - .35, .2); tag(g, "pushrod (M4 rod, 2 rod ends)", WX + .4, Sy + .9, .2); tag(g, "printed guide (U, 9.5 mm slot)", WX, DECK - 1.6, RW / 2 + .4); tag(g, "clevis block", WX - .4, DECK - WH - .2, .2); tag(g, "wall plate (6 mm foam PVC)", WX - .3, DECK - .9, -1.0); tag(g, "IR sensor", SX, DECK - .6, -.9);
@@ -2442,8 +2452,7 @@ function buildFerris(pose) {
     for (const [x, y] of MH) g.add(at(scr(4, 12, "cap", "one of two through the motor plate into the two threaded M4 holes of the worm gearmotor's gearbox face that are farthest from the shaft (the two nearest the shaft are not used: the pulley's flange turns over them)", "z"), mx + u(x), my + u(y), zf + u(6)));
     for (const [x, y] of WH) g.add(at(wash(4, "under the head of a screw of the motor plate: it bridges the slot", "z", { rev: true }), mx + u(x), my + u(y), zf), at(scr(4, 16, "cap", "one of four from the motor's side through a slot of the motor plate into the block on the drive mast, into an M4 nut held in a slot 6 mm inside the block; slack all four to slide the motor down (belt tension)", "z", { rev: true }), mx + u(x), my + u(y), zf - u(.8)), at(nut(4, "in its slot in the motor block of the drive mast, on a screw of the motor plate", "z"), mx + u(x), my + u(y), zf + u(12))); }
   const rS = u(15.9155), rB = u(47.7465), belt = makeBelt([mx, my], rS, [Ax, AY - 1.4], rB, u(15), COL.belt, 25, false, { band: [-.5715 * MM, 1.17 * MM], mark: [3 * MM, .3 * MM, 1.2 * MM] });   /* (drawn at its real section: an HTD 5M belt 15 mm wide lies on the tips of the pulley teeth, its back 1.74 mm above them) */ belt.group.position.z = zB; g.add(lab(belt.group, "HTD_FW"));
-  const pwm = pwmController(); at(pwm, mx + 1.6, 0, -4.4); g.add(pwm);
-  tag(g, "PWM speed controller", mx + 1.2, .7, -4.4);
+  const pwm = feedThrough("the Ferris wheel's gearmotor (straight from the bus: no speed controller)"); at(pwm, mx + 1.6, 0, -4.4); g.add(pwm);   /* (round 87: no speed controller here any more; the name is kept for the lines below) */
   /* (the motor stands on end, its two solder tags on top of the can: each lead comes up BEHIND the motor, clear of gearbox and can, crosses over and drops onto its tag) */
   { const xt = mx + u(9.5), yT = my - u(107.5), lead = (k, zr, up) => ({ via: [[xt + u(up), .07, zf - u(zr)], [xt + u(up), yT, zf - u(zr)], [xt + u(up), yT, zf - u(k ? 26.5 : 8.5)]] });   /* (the motor hangs down behind its plate: its two terminals are at its lower end; each lead comes up beside it and in from the side) */
     conn(s, [pwm, pwm.terms.outP], [mot, mot.terms[0]], WC.pos, .03, 0, lead(0, 70, 30)); conn(s, [pwm, pwm.terms.outN], [mot, mot.terms[1]], WC.neg, .03, .1, lead(1, 60, 14)); }
@@ -2496,7 +2505,7 @@ function buildFerris(pose) {
   <li>The platforms are levelled by belts, not by gravity. Each platform is bolted to its pin; the pin turns in a bearing outside each wheel side and carries a 120-tooth pulley. A closed GT2 belt joins it to a pulley of the same size that stands still on the middle line of the wheel. As the wheel turns, the belt turns the platform back by the same angle, so its deck stays level all the way round, wherever the car stands on it.</li>
   <li>Belt tension: the two bearing blocks of a pin sit in slots along the spoke. Slide the pin outward until its belt is taut and tighten the four screws.</li>
   <li>The car drives onto the platform at the 9 o'clock stop, rides over the top through two 90° steps, and drives off at the 3 o'clock stop onto the exit ledge.</li></ol>`;
-  s.parts = "12V worm gearmotor 5840-31ZY 16 rpm on a printed plate · printed HTD 5M pulleys 20T (D bore) + 60T (on a flange coupling) + closed belt 1270 × 15 mm · 4-slot Geneva wheel + driver on flange couplings · driver shaft 8 mm in 2 KP08 (bolted through the mast's shelf, lock nuts underneath) · printed drive mast bolted to the A-frame · 12 mm axle in 2 KP001 (their set screws hold it) · 2 wheel sides on 12 mm flange couplings · 4 platform pins 8 mm, each in 2 × 608 in printed slotted blocks · 4 platforms, each bolted to its pin by a flange coupling · levelling: 2 fixed double pulleys + 4 pulleys 120T GT2 + 4 closed belts 1440 × 6 mm · PWM controller";
+  s.parts = "12V worm gearmotor 5840-31ZY 16 rpm on a printed plate · printed HTD 5M pulleys 20T (D bore) + 60T (on a flange coupling) + closed belt 1270 × 15 mm · 4-slot Geneva wheel + driver on flange couplings · driver shaft 8 mm in 2 KP08 (bolted through the mast's shelf, lock nuts underneath) · printed drive mast bolted to the A-frame · 12 mm axle in 2 KP001 (their set screws hold it) · 2 wheel sides on 12 mm flange couplings · 4 platform pins 8 mm, each in 2 × 608 in printed slotted blocks · 4 platforms, each bolted to its pin by a flange coupling · levelling: 2 fixed double pulleys + 4 pulleys 120T GT2 + 4 closed belts 1440 × 6 mm";
   /* ---- which lock: 1 to 7 ---- */
   { const info1 = s.info, parts1 = s.parts, base = info1.replace(/<\/ol>\s*$/, ""), SWAP = "<li><b>Swapping.</b> Locks 1 to 7 share everything but the driver's stack and what is bolted to the Geneva wheel: print the wheel's quarters <i>with lock seats</i> once (they carry the holes of every lock) and change only the driver disc, the rollers, the sockets and the pin unit. The coupling on the driver shaft never moves.</li></ol>";
     const ROLL = `The front of the Geneva wheel carries eight 6201 ball bearings, two for each stop, each on an eccentric bush on an M6 bolt. The driver's disc has a second, larger rim in front of the wheel (radius 103.4 mm). At a stop the two rollers stand either side of the line between the two shafts and both touch that rim: to turn, the wheel would have to push one of them <i>into</i> the rim, so it cannot, and nothing rubs: the rim rolls on the bearings. Each bush is turned by its hex nose until its roller just touches the rim, then its bolt is tightened: 0.1 mm of gap is 0.05° of the wheel, about 0.5 mm at the platforms.`;
@@ -2795,9 +2804,9 @@ function buildBridge(pose) {
        Its strap, 18.3 mm wide, lies on the beam right over the post and runs out under the switch, outside the deck's edge; the upright stands flush on the strap's edge) */
     bk.add(at(box(um(27), um(60), um(4), pm), xs - sg * um(7.5), SWY, zq - sg * um(2))); bk.add(at(box(Math.abs(x1 - x0), um(4), um(18.3), pm), (x0 + x1) / 2, RY + um(21), SWZ)); g.add(lab(bk, "BR_SWB"));
     for (const dy of [-11.1, 11.1]) g.add(at(scr(3, 20, "cap", "one of two through the end-stop switch's own holes and the bracket's upright", "z", { rev: sg < 0 }), xs - sg * um(2.35), SWY + um(dy), SWZ + sg * um(5.15)), at(nut(3, "behind the switch bracket's upright, on a switch screw", "z", { lock: true, rev: sg > 0 }), xs - sg * um(2.35), SWY + um(dy), zq - sg * um(4))); }   /* (the strap is held by two M3 x 16 into nuts in slots of the end beam: drawn with the frame) */
-  const pwm = pwmController(); at(pwm, 1.0, 0, -3.75); g.add(pwm);
+  const pwm = feedThrough("the sliding bridge's reversing relay board (straight from the bus: no speed controller)"); at(pwm, 1.0, 0, -3.75); g.add(pwm);   /* (round 87: no speed controller here any more) */
   const ctl = relayModule(true); at(ctl, 2.6, 0, -3.75); g.add(ctl);
-  tag(g, "reversing relay board + end-stop inputs", 2.6, .8, -3.75); tag(g, "PWM speed controller", 1.0, .7, -3.75);
+  tag(g, "reversing relay board + end-stop inputs", 2.6, .8, -3.75);
   keepZone(g, cxm, 1.05, clen / 2 + .1, 2.6); for (const x of [p0 - BX, p1 + BX]) for (const z of [270, -367]) keepZone(g, x, um(z), .4, .4); keepZone(g, xI, um(-367), .4, .4); keepZone(g, xP, um(-367), .4, .4);
   /* (The four keep-clear zones on the belt side are still where those posts stood until round 65, 63.5 mm farther out than the posts stand now (z = -303.5 mm, in the belt's plane). They are left alone on purpose: the scenery round the table is
      scattered past every keep-clear zone in turn, and moving or adding one re-deals trees and houses all over the map (tried: 155 of 545 moved). Checked instead, in all five maps: the nearest road support stands 347 mm from the middle of a post and the nearest scenery 276 mm; a foot plate reaches 55 mm.) */
@@ -2853,7 +2862,7 @@ function buildBridge(pose) {
   <li><b>Wiring of the two switches.</b> Each end-stop switch has two wires: its NO tab goes to its own input on the board (L1 or L2) and its COM tab to the board's shared COM terminal. So the COM screw terminal holds two thin wires (22 AWG), which is what it is made for: strip both 8 mm, twist them together tightly and clamp them under the one screw. Every other terminal here holds one wire.</li>
   <li><b>If a car drives into the gap</b>, it drops onto the table. It cannot touch the rails, belt, motor or switches, because all of them are up at road level beside the road.</li>
   <li>The car waits at the edge, drives onto the docked deck, rides across with it, and drives off once it docks on the far side.</li></ol>`;
-  s.parts = "12V gearmotor (200 rpm, run at full voltage) in a printed mount with slots both ways · 2× printed GT2 20T pulley (6 mm and 8 mm bore) · 2.2 m GT2 belt + printed two-piece clamp (2× M3 × 30, lock nuts) · idler shaft 8 × 69 mm in 2× KFL08, one each side of the pulley (2× M4 × 60 right through the idler post's head and both bearings, washers, lock nuts), 2 printed spacer tubes on it · 2× 12 mm rail 1200 mm · 4× SHF12 support · 4× SCS12UU · printed: 2 end beams on 4 posts, 3 struts + the idler's strut at pulley height, motor post + shelf, idler post, 2 spacer tubes, 6 foot plates, deck (9 pieces), 2 cross-beams, drive arm · 2 micro switches on printed brackets · reversing relay board with end-stop inputs · PWM controller";
+  s.parts = "12V gearmotor (200 rpm, run at full voltage) in a printed mount with slots both ways · 2× printed GT2 20T pulley (6 mm and 8 mm bore) · 2.2 m GT2 belt + printed two-piece clamp (2× M3 × 30, lock nuts) · idler shaft 8 × 69 mm in 2× KFL08, one each side of the pulley (2× M4 × 60 right through the idler post's head and both bearings, washers, lock nuts), 2 printed spacer tubes on it · 2× 12 mm rail 1200 mm · 4× SHF12 support · 4× SCS12UU · printed: 2 end beams on 4 posts, 3 struts + the idler's strut at pulley height, motor post + shelf, idler post, 2 spacer tubes, 6 foot plates, deck (9 pieces), 2 cross-beams, drive arm · 2 micro switches on printed brackets · reversing relay board with end-stop inputs";
   return s;
 }
 
@@ -3035,7 +3044,7 @@ function buildAxes(pose) {
     for (const sz of [-1, 1]) { gV4.add(lab(at(cyl(u(6), u(210), MET(0xd0d0d0)), X(802), BY + u(19 + 30 - 105), sz * u(55)), "S12", "guide rod of the strong rack yoke (drive V4): 12 mm, cut 210 mm long, two of them", "its top 30 mm is pinched in a lug of the V4 guide-rod bridge; the yoke's four LMF12UU slide on the rest", "do not file a flat on these: the bearing balls run on the round surface"));
       for (const sy of [-1, 1]) { const lb = new THREE.Group(); lb.add(mesh(new THREE.LatheGeometry([[u(6), -u(6)], [u(21), -u(6)], [u(21), 0], [u(10.5), 0], [u(10.5), u(24)], [u(6), u(24)], [u(6), -u(6)]].map(q => new THREE.Vector2(q[0], q[1])), 28), MET(0xc9ced4))); if (sy > 0) lb.rotation.x = Math.PI; ykV4.add(part(at(lb, X(802), sy * u(59), sz * u(55)), "LMF12UU"));
         for (const ex of [-1, 1]) for (const ez of [-1, 1]) ykV4.add(at(scr(4, 30, "cap", "one of four that hold a 12 mm flanged linear bearing on the strong rack yoke: through the bearing's flange and the yoke's bar, a nut on the inside of the bar", "y", { rev: sy < 0 }), X(802 + ex * 11.314), sy * u(65), sz * u(55) + ez * u(11.314)), at(nut(4, "on the inside of a bar of the strong rack yoke, on one of the four screws of a 12 mm flanged linear bearing", "y", { rev: sy > 0 }), X(802 + ex * 11.314), sy * u(39), sz * u(55) + ez * u(11.314))); } }
-    { const hr = HW("HUB", "x", { d: 8 }), hl = HW("HUB", "x", { d: 8 }); hl.rotation.y = Math.PI; shV4.add(lab(at(hr, X(782), 0, 0), "HUB8", "one of the TWO couplings of the strong pinion A (drive V4), one on each face: its flange sits in the 2 mm recess of the pinion", "two set screws on a ground flat of the long shaft, with thread locker: the four set screws of the two couplings carry the push of the two outer axes"), lab(at(hl, X(756), 0, 0), "HUB8", "the second coupling of the strong pinion A, on its other face", "four M4 × 40 mm screws with lock nuts go right through both flanges and the pinion"));
+    { const hr = HW("HUB", "x", { d: 8 }), hl = HW("HUB", "x", { d: 8, rev: true }); shV4.add(lab(at(hr, X(782), 0, 0), "HUB8", "one of the TWO couplings of the strong pinion A (drive V4), one on each face: its flange sits in the 2 mm recess of the pinion", "two set screws on a ground flat of the long shaft, with thread locker: the four set screws of the two couplings carry the push of the two outer axes"), lab(at(hl, X(756), 0, 0), "HUB8", "the second coupling of the strong pinion A, on its other face", "four M4 × 40 mm screws with lock nuts go right through both flanges and the pinion"));
       for (let k = 0; k < 4; k++) { const y = Math.cos(k * HP + .785) * u(12), z = Math.sin(k * HP + .785) * u(12); shV4.add(at(scr(4, 40, "cap", "one of four through the two couplings of the strong pinion A and the pinion between them", "x", { rev: true }), X(752.1), y, z), at(nut(4, "on the flange of the second coupling of the strong pinion A", "x", { lock: true }), X(785.9), y, z)); } }
     { const fh = at(box(u(58), u(13), u(13), 0x30343a), X(1085), BY + u(40), -u(70)), ff = at(box(u(19), u(5), u(19), 0xd98a2b), X(1085), BY + u(49), -u(70));
       gV4.add(pinfo(fh, "Inline blade-fuse holder (motor lead of drive V4)", ["in the + lead of the strong drive's worm gearmotor, with the 5 A fuse: if a car jams under an axe, the fuse goes, not the printed teeth", "the second holder of the 2-pack that also gives the main fuse's holder"], .05, "Buy · fuse holder"), pinfo(ff, "Blade fuse, 5 A (ATC / ATO)", ["in the fuse holder of the strong drive's motor lead", "the fuses that come with the holders start at 15 A: too much to protect the teeth"], .05, "Buy · fuse")); }
@@ -3189,7 +3198,7 @@ function buildTiles(pose) {
   { const ps = new THREE.Shape(); ps.moveTo(-u(40), -u(120)); ps.lineTo(u(40), -u(120)); ps.lineTo(u(40), u(70)); ps.lineTo(-u(40), u(70)); ps.closePath(); const hole = (x, y, r) => { const hp = new THREE.Path(); hp.absarc(u(x), u(y), u(r), 0, TAU, true); ps.holes.push(hp); }; hole(0, 0, 11); const MH = [[14, -11], [-14, -11], [14, 22], [-14, 22]], WH = [[-11, -50], [11, -50], [-11, -100], [11, -100]]; for (const [x, y] of MH) hole(x, y, 2.25); for (const [x, y] of WH) hole(x, y, 2.5);
     const pm = mesh(new THREE.ExtrudeGeometry(ps, { depth: u(6), bevelEnabled: false, curveSegments: 16 }), M(0x3d7fd6)); pm.rotation.y = HP; g.add(lab(at(pm, mfx, SY, 0), "WPLATE", "bolted to the front face of the motor's post with four M4 × 30 mm screws and washers, into M4 nuts in slots of the post", "set it so the motor's shaft lines up with the camshaft before tightening"));
     for (const [z, y] of MH) g.add(at(scr(4, 12, "cap", "one of four through the motor plate into the threaded M4 holes in the worm gearmotor's gearbox face", "x"), mfx + u(6), SY + u(y), -u(z))); }
-  const pwm = pwmController(); at(pwm, 3, 0, 2.6); g.add(pwm); tag(g, "PWM speed controller", 3, .7, 2.6);
+  const pwm = feedThrough("the platforms' gearmotor (straight from the bus: no speed controller)"); at(pwm, 3, 0, 2.6); g.add(pwm);   /* (round 87: no speed controller here any more) */
   conn(s, [pwm, pwm.terms.outP], [mot, mot.terms[0]], WC.pos, .03, 0); conn(s, [pwm, pwm.terms.outN], [mot, mot.terms[1]], WC.neg, .03, .1);
   s.feed = [pwm, pwm.terms.inP, pwm.terms.inN];
   tag(g, "camshaft: two 12 mm rods (cams 180° apart)", 9, SY - .5, 1.5); tag(g, "6201 roller in a printed fork + push-rod", xt(2), 1.75, 1.4); tag(g, "printed guide plate + 4 flanged linear bearings (one plate per tile)", xt(1), GPy + .3, -1.6);
@@ -3223,7 +3232,7 @@ function buildTiles(pose) {
   <li>The motor is screwed (4 × M4) to a printed plate, and the plate is bolted (4 × M4 × 30) to a post that is one piece with the base board.</li>
   <li><b>A car cannot get under a tile.</b> Every tile has a solid skirt panel hanging from its front and back edge, deeper than the full stroke. When a tile is up, its skirt is a solid wall in front of the lower neighbour, all the way down past that neighbour's surface, so there is never an opening. Fascia boards do the same job under the two road ends.</li>
   <li>Tiles 1, 3, 5 rise while 2 and 4 drop, then they swap. Twice per turn, neighbouring tiles pass each other at the same height, and that is when the car steps forward one tile.</li></ol>`;
-  s.parts = "12V worm gearmotor (5 rpm) on a printed plate · 8→12 mm rigid coupler · camshaft: 2× 12 mm rod joined by a 12 mm rigid coupling, in 6× KP001 · 5 printed cams on 5× 12 mm flange coupling · 5 printed forks, each with a 6201 roller on an M12 bolt · 5 push-rods + 20 guide rods (8 mm, four per tile, toward the corners) in 25× SHF8 · 5 printed guide plates with 20× LMF8UU · 5 printed tiles (6 pieces each) · 10 skirts (3 pieces each) · 2 fascia boards · printed base board (36 tiles) · PWM controller";
+  s.parts = "12V worm gearmotor (5 rpm) on a printed plate · 8→12 mm rigid coupler · camshaft: 2× 12 mm rod joined by a 12 mm rigid coupling, in 6× KP001 · 5 printed cams on 5× 12 mm flange coupling · 5 printed forks, each with a 6201 roller on an M12 bolt · 5 push-rods + 20 guide rods (8 mm, four per tile, toward the corners) in 25× SHF8 · 5 printed guide plates with 20× LMF8UU · 5 printed tiles (6 pieces each) · 10 skirts (3 pieces each) · 2 fascia boards · printed base board (36 tiles)";
   return s;
 }
 
@@ -3899,7 +3908,7 @@ function tTap(x, z, dir, color) {
   pinfo(g, "Wire nut on the bus wire (twist-on connector)", ["the 12 AWG bus wire is cut here: strip its two ends and the 18 AWG branch wire 12 mm, hold the three side by side and twist the nut on clockwise until the wires turn with it; pull on each wire to test it", "use a nut made for two 12 AWG and one 18 AWG wire (most red or tan ones)", "in place of a T-tap connector and its spade terminal"], .1, "Connector");
 }
 // branch from the bus to a controller board: T-tap on the bus wire, a short bridge over the other bus wire, then a routed run to the board's input terminals
-const partName = o => { for (let q = o; q; q = q.parent) if (q.userData.info) return q.userData.info.title; return "terminal"; };
+const partName = o => { for (let q = o; q; q = q.parent) { if (q.userData.info) return q.userData.info.title; if (q.userData.nm) return q.userData.nm; } return "terminal"; };
 function feedFrom(feed, label) {
   const [obj, tp, tn] = feed; const P = obj.localToWorld(tp.clone()), N = obj.localToWorld(tn.clone());
   const nb = nearestOnBus((P.x + N.x) / 2, (P.z + N.z) / 2);
@@ -4694,7 +4703,7 @@ const hl = new THREE.BoxHelper(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)), 0
 const wirePicks = [], WIRES = wireGroup.children.filter(m => m.userData.wire);
 const wireBtn = document.getElementById("wireBtn"), setWires = v => { wireGroup.visible = v; wireBtn.classList.toggle("on", v); }; const POWERK = new Set(["Controller", "Power module", "Microcontroller", "Switch", "Sensor", "Connector", "Driver board", "Sound module", "Buy · connector", "Buy · jumper wires", "Buy · speaker"]);
 // everything electrical except the motors: the supply, fuse, switch, distribution block, floor outlet, wire nuts, every controller board, converter, sensor and limit switch, and all the wiring
-const setPower = v => { setWires(v); PWR.visible = PSU.visible = FUSE.visible = SW.visible = DB.visible = v; for (const o of INFOS) if (POWERK.has(o.userData.info.kind)) o.visible = v; };
+const setPower = v => { setWires(v); PWR.visible = PSU.visible = FUSE.visible = SW.visible = DB.visible = v; for (const o of INFOS) if (POWERK.has(o.userData.info.kind)) o.visible = v; for (const o of FEEDT) o.visible = v; };
 wireBtn.onclick = () => { setPower(!wireGroup.visible); say(wireGroup.visible ? "Wiring and electronics shown" : "All wiring hidden, with the wire nuts, boards, converters, sensors, supply and switch"); wireBtn.blur(); };   /* (the Wiring switch takes everything electrical with it, not only the wires) */
 WIRES.forEach(m => { const w = m.userData.wire, pk = new THREE.Mesh(tubeGeo(w.path, Math.max(.085, w.r * 2.4), 6)); pk.visible = false; pk.userData.wireOf = m; scene.add(pk); wirePicks.push(pk); });
 const sleeve = col => { const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .62, depthTest: false, depthWrite: false })); m.renderOrder = 996; m.visible = false; m.frustumCulled = false; scene.add(m); return m; };
