@@ -3319,8 +3319,9 @@ function buildAxes(pose) {
     s.setAxe = (k, noSave) => { k = k === 1 || k === 2 ? k : 0; s.axeKind = k; for (const [q, qN, qP, qB] of axeKinds) { q.visible = k === 0; qN.visible = k > 0; qP.visible = k === 1; qB.visible = k === 2; }
       for (const grp of axeKinds) for (const q of grp) q.traverse(o => { if (o.isCSS2DObject) { let on = true; for (let p2 = o.parent; p2 && p2 !== g; p2 = p2.parent) if (!p2.visible) on = false; o.visible = on; } });
       if (!noSave) { try { localStorage.setItem("rt_axekind", String(k)); } catch (e) {} try { window.dispatchEvent(new Event("rt-variant")); } catch (e) {} } };
-    s.actions = s.actions.concat([[() => (s.axeKind === 0 ? "● " : "○ ") + "Axe: the first axe (round haft)", () => s.setAxe(0)], [() => (s.axeKind === 1 ? "● " : "○ ") + "Axe: STRONG, printed flat haft", () => s.setAxe(1)], [() => (s.axeKind === 2 ? "● " : "○ ") + "Axe: STRONG, an M12 bolt as the haft", () => s.setAxe(2)]]);
-    { let ak = "0"; try { if (window.RT_TEST) ak = localStorage.getItem("rt_axekind") || "0"; } catch (e) {} s.setAxe(+ak || 0, true); }
+    s.actions = s.actions.concat([[() => (s.axeKind === 0 ? "● " : "○ ") + "Axe: the first axe (round haft, weaker)", () => s.setAxe(0)], [() => (s.axeKind === 1 ? "● " : "○ ") + "Axe: STRONG, printed flat haft (standard)", () => s.setAxe(1)], [() => (s.axeKind === 2 ? "● " : "○ ") + "Axe: STRONG, an M12 bolt as the haft", () => s.setAxe(2)]]);
+    /* (5 Dec 2026, on the user's word) the STRONG axe with the printed flat haft is the standard axe; the first axe and the bolt haft are the other two choices */
+    { let ak = 1; try { if (window.RT_TEST) { const v0 = localStorage.getItem("rt_axekind"); if (v0 !== null) ak = +v0; } } catch (e) {} s.setAxe(ak, true); }
     let sv0 = "4"; try { if (window.RT_TEST) sv0 = localStorage.getItem("rt_axes") || "1"; } catch (e) {} s.setVer(+sv0 || 4, true); }   /* (round 89: the page opens on drive V4, the strong Scotch yoke, the standard build since 4 Dec) */   /* (round 83: the page always opens on version 3, the Scotch yoke; the local test pages keep to the stored one) */
   return s;
 }
