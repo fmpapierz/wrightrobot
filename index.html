@@ -2705,8 +2705,8 @@ function buildFerris(pose) {
       for (const tg of tagsGen) tg.userData.off = F; for (const tg of tagsRim) tg.userData.off = !F; for (const tg of tagsGen.concat(tagsRim)) tg.visible = !tg.userData.off; for (const [wm, vs] of s.verWires || []) wm.visible = vs.includes(v);
       s.info = infoV[v]; s.parts = partsV[v]; if (!noSave) { try { localStorage.setItem("rt_ferris", String(v)); } catch (e) {} try { window.dispatchEvent(new Event("rt-variant")); } catch (e) {} } if (s.t !== undefined) s.update(s.t); };
     const LN = ["", "Lock 1: plain (locking disc in the arcs)", "Lock 2: rollers on the driver's rim", "Lock 3: tapered pin on a second cam", "Lock 4: pin + rollers", "Lock 5: snap pin (rides a land, snaps in)", "Lock 6: rim latch (snap pin at the rim, cable)", "Lock 7: cam indexer (two cams, no crank pin)", "Version 8: RIM DRIVE A (ring gear, tapered pins, servos, Nano)", "Version 9: RIM DRIVE B (ring gear, 45° pins, timer relay)", "Version 10: RIM DRIVE A, ring gear BUILT INTO the rim pieces", "Version 11: RIM DRIVE B, ring gear BUILT INTO the rim pieces"];
-    s.actions = (s.actions || []).concat([8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 7].map(k => [() => (s.ver === k ? "● " : "○ ") + LN[k], () => s.setVer(k)]));
-    let sv0 = "8"; try { if (window.RT_TEST) sv0 = localStorage.getItem("rt_ferris") || "1"; } catch (e) {} s.setVer(+sv0 || 8, true); }   /* (round 83: the page always opens on lock 6, the rim latch; the local test pages keep to the stored one) */
+    s.actions = (s.actions || []).concat([10, 11, 8, 9, 1, 2, 3, 4, 5, 6, 7].map(k => [() => (s.ver === k ? "● " : "○ ") + LN[k], () => s.setVer(k)]));
+    let sv0 = "10"; try { if (window.RT_TEST) sv0 = localStorage.getItem("rt_ferris") || "1"; } catch (e) {} s.setVer(+sv0 || 10, true); }   /* (5 Dec 2026, on the user's word: the page opens on version 10, rim drive A with the ring gear built into the rim pieces) */   /* (round 83: the page always opens on lock 6, the rim latch; the local test pages keep to the stored one) */
   return s;
 }
 
